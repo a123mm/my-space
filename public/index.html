@@ -529,6 +529,45 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 飞行棋 -->
+<section id="planePage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="planeInfo">红方回合</div>
+    <div id="planeTrack" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;max-width:340px;margin:12px auto"></div>
+    <div class="big" id="planeDice">🎲</div>
+    <button class="btn" onclick="rollPlane()">掷骰子</button>
+    <button class="btn ghost" onclick="initPlane()">重新开始</button>
+    <div id="planeMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">红 ✈️ 蓝 🛩️ 轮流掷骰子前进，踩到对方送它回起点，先到终点赢。两人共用一部手机轮流点！</div>
+  </div>
+</section>
+
+<!-- 数独 -->
+<section id="sudokuPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="sudokuInfo">第 1 / 3 关</div>
+    <div id="sudokuBoard" style="display:grid;grid-template-columns:repeat(9,1fr);gap:1px;max-width:340px;margin:12px auto;aspect-ratio:1;background:rgba(255,255,255,.08);padding:4px;border-radius:8px;user-select:none"></div>
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;max-width:340px;margin:0 auto 8px">
+      <button class="chip" onclick="sudokuInput(1)">1</button>
+      <button class="chip" onclick="sudokuInput(2)">2</button>
+      <button class="chip" onclick="sudokuInput(3)">3</button>
+      <button class="chip" onclick="sudokuInput(4)">4</button>
+      <button class="chip" onclick="sudokuInput(5)">5</button>
+      <button class="chip" onclick="sudokuInput(6)">6</button>
+      <button class="chip" onclick="sudokuInput(7)">7</button>
+      <button class="chip" onclick="sudokuInput(8)">8</button>
+      <button class="chip" onclick="sudokuInput(9)">9</button>
+      <button class="chip" onclick="sudokuInput(0)">⌫</button>
+    </div>
+    <button class="btn green" onclick="checkSudoku()">检查答案</button>
+    <button class="btn ghost" onclick="initSudoku()">重新开始</button>
+    <div id="sudokuMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">点空格子，再点数字填入，填满后点检查</div>
+  </div>
+</section>
+
 </div>
 
 <script>
@@ -777,7 +816,9 @@ const GAMES = [
   { id: 'tank', icon: '🚀', name: '坦克大战', desc: '保卫基地' },
   { id: 'breakout', icon: '🧱', name: '打砖块', desc: '击碎所有砖块' },
   { id: 'chess', icon: '♟️', name: '中国象棋', desc: '本地双人对战' },
-  { id: 'box', icon: '📦', name: '推箱子', desc: '把箱子推到目标点' }
+  { id: 'box', icon: '📦', name: '推箱子', desc: '把箱子推到目标点' },
+  { id: 'plane', icon: '✈️', name: '飞行棋', desc: '本地双人掷骰子' },
+  { id: 'sudoku', icon: '🔢', name: '数独', desc: '填满九宫格' }
 ];
 function openGames() {
   renderGames();
@@ -840,6 +881,8 @@ function openGame(id) {
   if (id === 'breakout') initBreakout();
   if (id === 'chess') initChess();
   if (id === 'box') initBox();
+  if (id === 'plane') initPlane();
+  if (id === 'sudoku') initSudoku();
 }
 
 /* ================= 排行榜 ================= */
@@ -2536,6 +2579,195 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') { boxMove(0, -1); e.preventDefault(); }
   if (e.key === 'ArrowRight') { boxMove(0, 1); e.preventDefault(); }
 });
+
+/* ================= 飞行棋 ================= */
+const PLANE_LEN = 20;
+let planePos = [0, 0]; // 0=红方, 1=蓝方
+let planeTurn = 0;
+let planePlaying = false;
+
+function initPlane() {
+  planePos = [0, 0];
+  planeTurn = 0;
+  planePlaying = true;
+  document.getElementById('planeDice').textContent = '🎲';
+  document.getElementById('planeInfo').textContent = '红方回合';
+  renderPlane();
+  setMsg('planeMsg', '红方先掷骰子！', '');
+}
+
+function renderPlane() {
+  const track = document.getElementById('planeTrack');
+  let html = '';
+  for (let i = 0; i < PLANE_LEN; i++) {
+    const chars = [];
+    if (planePos[0] === i) chars.push('<span style="color:#f87171">✈️</span>');
+    if (planePos[1] === i) chars.push('<span style="color:#60a5fa">🛩️</span>');
+    let bg = 'rgba(255,255,255,.06)';
+    if (i === 0) bg = 'rgba(74,222,128,.18)';
+    if (i === PLANE_LEN - 1) bg = 'rgba(250,204,21,.22)';
+    const label = chars.length ? chars.join('') : (i === 0 ? '起' : (i === PLANE_LEN - 1 ? '终' : ''));
+    html += `<div style="background:${bg};border-radius:8px;min-height:44px;display:flex;align-items:center;justify-content:center;font-size:16px">${label}</div>`;
+  }
+  track.innerHTML = html;
+}
+
+function rollPlane() {
+  if (!planePlaying) return;
+  const dice = Math.floor(Math.random() * 6) + 1;
+  document.getElementById('planeDice').textContent = '🎲 ' + dice;
+
+  let pos = planePos[planeTurn] + dice;
+  // 超过终点则反弹
+  if (pos > PLANE_LEN - 1) pos = 2 * (PLANE_LEN - 1) - pos;
+  planePos[planeTurn] = Math.max(0, pos);
+
+  let msg = (planeTurn === 0 ? '红方' : '蓝方') + ` 掷出 ${dice} 点，前进到第 ${planePos[planeTurn] + 1} 格`;
+
+  // 踩到对方（起点和终点不算）
+  const other = 1 - planeTurn;
+  if (planePos[planeTurn] === planePos[other] && planePos[other] > 0 && planePos[other] < PLANE_LEN - 1) {
+    planePos[other] = 0;
+    msg += `，踩到对方！对方回起点`;
+  }
+
+  renderPlane();
+
+  if (planePos[planeTurn] === PLANE_LEN - 1) {
+    planePlaying = false;
+    const winner = planeTurn === 0 ? '红方' : '蓝方';
+    document.getElementById('planeInfo').textContent = '游戏结束';
+    setMsg('planeMsg', `🎉 ${msg}！${winner}获胜！`, 'win');
+    reportScore('plane', 100);
+    return;
+  }
+
+  setMsg('planeMsg', msg, '');
+  planeTurn = other;
+  document.getElementById('planeInfo').textContent = (planeTurn === 0 ? '红方' : '蓝方') + '回合';
+}
+
+/* ================= 数独 ================= */
+const SUDOKU_PUZZLES = [
+  "53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79",
+  "..9748...7.........2.1.9.....7...24..64.1.59..98...3.....8.3.2.........6...2759..",
+  "..............3.85..1.2.......5.7.....4...1...9.......5......73..2.1........4...9"
+];
+let sudokuGrid = [];
+let sudokuFixed = [];
+let sudokuSelected = null;
+let sudokuLevel = 0;
+
+function initSudoku() {
+  sudokuLevel = 0;
+  loadSudoku(0);
+}
+
+function loadSudoku(idx) {
+  const s = SUDOKU_PUZZLES[idx];
+  sudokuGrid = [];
+  sudokuFixed = [];
+  for (let r = 0; r < 9; r++) {
+    const row = [], fixed = [];
+    for (let c = 0; c < 9; c++) {
+      const ch = s[r * 9 + c];
+      const v = ch === '.' ? 0 : parseInt(ch);
+      row.push(v);
+      fixed.push(v !== 0);
+    }
+    sudokuGrid.push(row);
+    sudokuFixed.push(fixed);
+  }
+  sudokuSelected = null;
+  renderSudoku();
+  document.getElementById('sudokuInfo').textContent = `第 ${idx + 1} / ${SUDOKU_PUZZLES.length} 关`;
+  setMsg('sudokuMsg', `第 ${idx + 1} 关，点空格再点数字`, '');
+}
+
+function renderSudoku() {
+  const board = document.getElementById('sudokuBoard');
+  let html = '';
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const v = sudokuGrid[r][c];
+      const fixed = sudokuFixed[r][c];
+      const selected = sudokuSelected && sudokuSelected.r === r && sudokuSelected.c === c;
+      let bg = fixed ? 'rgba(255,255,255,.13)' : 'rgba(255,255,255,.05)';
+      if (selected) bg = '#6366f1';
+      let border = '1px solid rgba(255,255,255,.08)';
+      if (r % 3 === 0) border = '2px solid rgba(255,255,255,.28)';
+      if (c % 3 === 0) border = '2px solid rgba(255,255,255,.28)';
+      const color = fixed ? '#e2e8f0' : '#60a5fa';
+      html += `<div style="background:${bg};border:${border};display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:${fixed ? '700' : '400'};color:${color};cursor:pointer;min-height:30px" onclick="clickSudoku(${r},${c})">${v || ''}</div>`;
+    }
+  }
+  board.innerHTML = html;
+}
+
+function clickSudoku(r, c) {
+  if (sudokuFixed[r][c]) return;
+  sudokuSelected = { r, c };
+  renderSudoku();
+}
+
+function sudokuInput(n) {
+  if (!sudokuSelected) return;
+  sudokuGrid[sudokuSelected.r][sudokuSelected.c] = n;
+  renderSudoku();
+}
+
+function checkSudoku() {
+  // 先检查是否有空格
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      if (sudokuGrid[r][c] === 0) {
+        setMsg('sudokuMsg', '还有空格没填哦', 'high');
+        return;
+      }
+    }
+  }
+  // 检查行
+  for (let r = 0; r < 9; r++) {
+    const seen = new Set();
+    for (let c = 0; c < 9; c++) {
+      const v = sudokuGrid[r][c];
+      if (seen.has(v)) { setMsg('sudokuMsg', `第 ${r + 1} 行有重复数字 ${v}`, 'high'); return; }
+      seen.add(v);
+    }
+  }
+  // 检查列
+  for (let c = 0; c < 9; c++) {
+    const seen = new Set();
+    for (let r = 0; r < 9; r++) {
+      const v = sudokuGrid[r][c];
+      if (seen.has(v)) { setMsg('sudokuMsg', `第 ${c + 1} 列有重复数字 ${v}`, 'high'); return; }
+      seen.add(v);
+    }
+  }
+  // 检查 3x3 宫
+  for (let br = 0; br < 3; br++) {
+    for (let bc = 0; bc < 3; bc++) {
+      const seen = new Set();
+      for (let r = br * 3; r < br * 3 + 3; r++) {
+        for (let c = bc * 3; c < bc * 3 + 3; c++) {
+          const v = sudokuGrid[r][c];
+          if (seen.has(v)) { setMsg('sudokuMsg', '宫格内有重复数字', 'high'); return; }
+          seen.add(v);
+        }
+      }
+    }
+  }
+
+  // 全对
+  if (sudokuLevel < SUDOKU_PUZZLES.length - 1) {
+    sudokuLevel++;
+    setMsg('sudokuMsg', `🎉 第 ${sudokuLevel} 关完成！进入第 ${sudokuLevel + 1} 关`, 'win');
+    setTimeout(() => loadSudoku(sudokuLevel), 1200);
+  } else {
+    setMsg('sudokuMsg', '🏆 全部通关！数独大师！', 'win');
+    reportScore('sudoku', 100);
+  }
+}
 
 /* ================= 启动 ================= */
 (async function init() {
