@@ -237,6 +237,37 @@ export default {
           return Response.json({ ok: true, points, total });
         }
 
+        // 查看公告（容错：表不存在时返回 null，不影响其他功能）
+        if (path === '/api/announcement' && method === 'GET') {
+          try {
+            const row = await env.DB.prepare(
+              'SELECT content, created_at FROM announcements ORDER BY created_at DESC LIMIT 1'
+            ).first();
+            return Response.json({ announcement: row || null });
+          } catch (e) {
+            return Response.json({ announcement: null });
+          }
+        }
+
+        // 发布公告（仅站长 666 可发）
+        if (path === '/api/announcement' && method === 'POST') {
+          if (user.username !== '666') {
+            return Response.json({ error: '只有站长能发公告' }, { status: 403 });
+          }
+          const { content } = body;
+          if (!content || !content.trim()) {
+            return Response.json({ error: '内容不能为空' }, { status: 400 });
+          }
+          try {
+            await env.DB.prepare(
+              'INSERT INTO announcements (content, created_at) VALUES (?, ?)'
+            ).bind(content.trim().slice(0, 200), Date.now()).run();
+            return Response.json({ ok: true });
+          } catch (e) {
+            return Response.json({ error: '公告表未创建，请先在 D1 执行建表 SQL' }, { status: 500 });
+          }
+        }
+
         if (path === '/api/logout' && method === 'POST') {
           const h = request.headers.get('Authorization') || '';
           const token = h.startsWith('Bearer ') ? h.slice(7) : null;

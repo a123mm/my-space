@@ -197,6 +197,7 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
       <div class="brand">🚀 我的空间</div>
       <button class="btn-logout" onclick="logout()">退出</button>
     </div>
+    <div id="announcementBox"></div>
     <div class="profile-card">
       <div class="cover" id="pCover"></div>
       <div class="avatar" id="pAvatar">🐱</div>
@@ -233,6 +234,13 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
 </div>
     <button class="btn green" onclick="openGames()">🎮 进入游戏大厅</button>
     <button class="btn yellow" style="margin-top:10px" onclick="openBoard()">🏆 排行榜</button>
+
+    <div class="card" id="adminCard" style="display:none;border-color:#facc15;background:rgba(250,204,21,.06)">
+      <div class="card-title" style="color:#facc15">📢 发布全站公告</div>
+      <textarea id="announceInput" maxlength="200" placeholder="写点什么通知大家……"></textarea>
+      <button class="btn" style="margin-top:12px" onclick="postAnnouncement()">发布</button>
+      <div class="hint" id="announceHint"></div>
+    </div>
     
     <div class="card" style="border:1px solid #dc2626;background:rgba(220,38,38,.05);margin-top:20px">
       <div class="card-title" style="color:#f87171">⚠️ 危险操作</div>
@@ -568,6 +576,19 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 黑白棋 -->
+<section id="othelloPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="othelloInfo">黑方回合</div>
+    <div id="othelloBoard" style="display:grid;grid-template-columns:repeat(8,1fr);gap:2px;max-width:340px;margin:12px auto;aspect-ratio:1;background:#15803d;padding:6px;border-radius:8px;user-select:none"></div>
+    <div id="othelloScore" style="font-size:14px;margin-bottom:8px">⚫ 2　⚪ 2</div>
+    <button class="btn ghost" onclick="initOthello()">重新开始</button>
+    <div id="othelloMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">黑先手。点亮的格子落子，夹住的对方棋子会翻面。两人共用手机轮流点！</div>
+  </div>
+</section>
+
 </div>
 
 <script>
@@ -746,6 +767,10 @@ async function enterProfile() {
   renderThemePicker();
   renderStats();
 await loadSigninStatus();
+await loadAnnouncement();
+if (me.username === '666') {
+  document.getElementById('adminCard').style.display = 'block';
+}
 show('profilePage');
 }
 
@@ -818,7 +843,8 @@ const GAMES = [
   { id: 'chess', icon: '♟️', name: '中国象棋', desc: '本地双人对战' },
   { id: 'box', icon: '📦', name: '推箱子', desc: '把箱子推到目标点' },
   { id: 'plane', icon: '✈️', name: '飞行棋', desc: '本地双人掷骰子' },
-  { id: 'sudoku', icon: '🔢', name: '数独', desc: '填满九宫格' }
+  { id: 'sudoku', icon: '🔢', name: '数独', desc: '填满九宫格' },
+  { id: 'othello', icon: '⚫', name: '黑白棋', desc: '翻面吃子对战' }
 ];
 function openGames() {
   renderGames();
@@ -883,6 +909,7 @@ function openGame(id) {
   if (id === 'box') initBox();
   if (id === 'plane') initPlane();
   if (id === 'sudoku') initSudoku();
+  if (id === 'othello') initOthello();
 }
 
 /* ================= 排行榜 ================= */
@@ -2766,6 +2793,149 @@ function checkSudoku() {
   } else {
     setMsg('sudokuMsg', '🏆 全部通关！数独大师！', 'win');
     reportScore('sudoku', 100);
+  }
+}
+
+/* ================= 黑白棋（奥赛罗） ================= */
+let othelloBoard = [];
+let othelloTurn = 1; // 1=黑 2=白
+let othelloOver = false;
+
+function initOthello() {
+  othelloBoard = Array(8).fill(0).map(() => Array(8).fill(0));
+  othelloBoard[3][3] = 2;
+  othelloBoard[3][4] = 1;
+  othelloBoard[4][3] = 1;
+  othelloBoard[4][4] = 2;
+  othelloTurn = 1;
+  othelloOver = false;
+  renderOthello();
+  setMsg('othelloMsg', '黑方先手，点亮的格子可以落子', '');
+}
+
+// 计算某方所有合法落子
+function othelloMoves(board, player) {
+  const moves = [];
+  const dirs = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if (board[r][c] !== 0) continue;
+      for (const dir of dirs) {
+        let nr = r + dir[0], nc = c + dir[1], count = 0;
+        while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && board[nr][nc] === 3 - player) {
+          count++; nr += dir[0]; nc += dir[1];
+        }
+        if (count > 0 && nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && board[nr][nc] === player) {
+          moves.push([r, c]);
+          break;
+        }
+      }
+    }
+  }
+  return moves;
+}
+
+function renderOthello() {
+  const board = document.getElementById('othelloBoard');
+  const valid = othelloOver ? [] : othelloMoves(othelloBoard, othelloTurn);
+  const validSet = new Set(valid.map(([r, c]) => r + ',' + c));
+  let html = '';
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const v = othelloBoard[r][c];
+      const isCandidate = validSet.has(r + ',' + c);
+      const piece = v === 1 ? '⚫' : (v === 2 ? '⚪' : '');
+      let bg = '#166534';
+      if (isCandidate) bg = '#4ade80';
+      html += `<div style="background:${bg};border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer" onclick="othelloPlace(${r},${c})">${piece}${isCandidate && !piece ? '<span style="font-size:10px;color:#14532d">·</span>' : ''}</div>`;
+    }
+  }
+  board.innerHTML = html;
+
+  // 统计比分
+  let black = 0, white = 0;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    if (othelloBoard[r][c] === 1) black++;
+    if (othelloBoard[r][c] === 2) white++;
+  }
+  document.getElementById('othelloScore').textContent = `⚫ ${black}　⚪ ${white}`;
+  document.getElementById('othelloInfo').textContent = othelloOver ? '游戏结束' : (othelloTurn === 1 ? '黑方回合' : '白方回合');
+}
+
+function othelloPlace(r, c) {
+  if (othelloOver) return;
+  const valid = othelloMoves(othelloBoard, othelloTurn);
+  if (!valid.some(([mr, mc]) => mr === r && mc === c)) return;
+
+  const player = othelloTurn;
+  const dirs = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+  othelloBoard[r][c] = player;
+  for (const dir of dirs) {
+    let nr = r + dir[0], nc = c + dir[1], line = [];
+    while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && othelloBoard[nr][nc] === 3 - player) {
+      line.push([nr, nc]); nr += dir[0]; nc += dir[1];
+    }
+    if (line.length && nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && othelloBoard[nr][nc] === player) {
+      line.forEach(([lr, lc]) => { othelloBoard[lr][lc] = player; });
+    }
+  }
+
+  // 切换回合：如果对方无子可下，己方继续
+  const next = 3 - player;
+  if (othelloMoves(othelloBoard, next).length) {
+    othelloTurn = next;
+    setMsg('othelloMsg', (next === 1 ? '黑方' : '白方') + '回合', '');
+  } else if (othelloMoves(othelloBoard, player).length) {
+    setMsg('othelloMsg', '对方无子可下，你继续！', '');
+  } else {
+    othelloOver = true;
+  }
+
+  renderOthello();
+  if (othelloOver) {
+    let black = 0, white = 0;
+    for (let r2 = 0; r2 < 8; r2++) for (let c2 = 0; c2 < 8; c2++) {
+      if (othelloBoard[r2][c2] === 1) black++;
+      if (othelloBoard[r2][c2] === 2) white++;
+    }
+    if (black === white) setMsg('othelloMsg', `🤝 平局！⚫${black} ⚪${white}`, '');
+    else {
+      const winner = black > white ? '黑方' : '白方';
+      setMsg('othelloMsg', `🎉 ${winner}获胜！⚫${black} ⚪${white}`, 'win');
+    }
+    reportScore('othello', 100);
+  }
+}
+
+/* ================= 全站公告 ================= */
+async function loadAnnouncement() {
+  try {
+    const d = await api('/api/announcement');
+    const box = document.getElementById('announcementBox');
+    if (d.announcement) {
+      const time = new Date(d.announcement.created_at).toLocaleString('zh-CN', { hour12: false });
+      box.innerHTML = `
+        <div class="card" style="border-color:#facc15;background:rgba(250,204,21,.08)">
+          <div class="card-title" style="color:#facc15">📢 公告</div>
+          <div style="font-size:14px;line-height:1.6">${esc(d.announcement.content)}</div>
+          <div style="font-size:11px;opacity:.5;margin-top:6px">${time}</div>
+        </div>`;
+    } else {
+      box.innerHTML = '';
+    }
+  } catch (e) {}
+}
+
+async function postAnnouncement() {
+  const content = document.getElementById('announceInput').value.trim();
+  if (!content) { setMsg('announceHint', '写点什么吧', 'high'); return; }
+  try {
+    await api('/api/announcement', { method: 'POST', body: JSON.stringify({ content }) });
+    document.getElementById('announceInput').value = '';
+    setMsg('announceHint', '✅ 已发布', 'win');
+    await loadAnnouncement();
+  } catch (e) {
+    setMsg('announceHint', e.message, 'high');
   }
 }
 
