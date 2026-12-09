@@ -589,6 +589,30 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 打飞机 -->
+<section id="shootPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="shootInfo">得分：0　生命：❤️❤️❤️</div>
+    <canvas id="shootCanvas" width="320" height="400" style="touch-action:none"></canvas>
+    <button class="btn" onclick="initShoot()">重新开始</button>
+    <div id="shootMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">手指拖动飞机左右移动，自动射击。别让敌机撞到你或飞过底线！</div>
+  </div>
+</section>
+
+<!-- 连连看 -->
+<section id="llkPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="llkInfo">剩余：32 对</div>
+    <div id="llkBoard" style="display:grid;grid-template-columns:repeat(8,1fr);gap:3px;max-width:340px;margin:12px auto;background:rgba(255,255,255,.05);padding:6px;border-radius:12px;user-select:none"></div>
+    <button class="btn ghost" onclick="initLlk()">重新开始</button>
+    <div id="llkMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">点两个相同图案消除，路径最多拐两个弯</div>
+  </div>
+</section>
+
 </div>
 
 <script>
@@ -844,7 +868,9 @@ const GAMES = [
   { id: 'box', icon: '📦', name: '推箱子', desc: '把箱子推到目标点' },
   { id: 'plane', icon: '✈️', name: '飞行棋', desc: '本地双人掷骰子' },
   { id: 'sudoku', icon: '🔢', name: '数独', desc: '填满九宫格' },
-  { id: 'othello', icon: '⚫', name: '黑白棋', desc: '翻面吃子对战' }
+  { id: 'othello', icon: '⚫', name: '黑白棋', desc: '翻面吃子对战' },
+  { id: 'shoot', icon: '🚀', name: '打飞机', desc: '击落敌机最高分' },
+  { id: 'llk', icon: '🍎', name: '连连看', desc: '消除全部图案' }
 ];
 function openGames() {
   renderGames();
@@ -910,6 +936,8 @@ function openGame(id) {
   if (id === 'plane') initPlane();
   if (id === 'sudoku') initSudoku();
   if (id === 'othello') initOthello();
+  if (id === 'shoot') initShoot();
+  if (id === 'llk') initLlk();
 }
 
 /* ================= 排行榜 ================= */
@@ -2937,6 +2965,257 @@ async function postAnnouncement() {
   } catch (e) {
     setMsg('announceHint', e.message, 'high');
   }
+}
+
+/* ================= 打飞机 ================= */
+let shootCanvas, shootCtx;
+let shootPlayer = { x: 144, y: 340, w: 32, h: 32 };
+let shootEnemies = [], shootBullets = [], shootScore = 0, shootLives = 3;
+let shootPlaying = false, shootTimer = null, shootSpawnTimer = null, shootFireTimer = null;
+
+function initShoot() {
+  shootCanvas = document.getElementById('shootCanvas');
+  shootCtx = shootCanvas.getContext('2d');
+  shootPlayer = { x: 144, y: 340, w: 32, h: 32 };
+  shootEnemies = [];
+  shootBullets = [];
+  shootScore = 0;
+  shootLives = 3;
+  shootPlaying = true;
+  updateShootInfo();
+  setMsg('shootMsg', '开始！手指拖动飞机，自动射击', '');
+  clearInterval(shootTimer); clearInterval(shootSpawnTimer); clearInterval(shootFireTimer);
+  shootTimer = setInterval(shootLoop, 30);
+  shootSpawnTimer = setInterval(spawnShootEnemy, 900);
+  shootFireTimer = setInterval(shootFire, 320);
+  drawShoot();
+}
+
+function updateShootInfo() {
+  document.getElementById('shootInfo').textContent = `得分：${shootScore}　生命：${'❤️'.repeat(Math.max(0, shootLives))}`;
+}
+
+function shootLoop() {
+  if (!shootPlaying) return;
+
+  // 子弹上移
+  for (let i = shootBullets.length - 1; i >= 0; i--) {
+    shootBullets[i].y -= 9;
+    if (shootBullets[i].y < -10) shootBullets.splice(i, 1);
+  }
+
+  // 敌人下落
+  for (let i = shootEnemies.length - 1; i >= 0; i--) {
+    const e = shootEnemies[i];
+    e.y += e.speed;
+    if (e.y > 410) {
+      shootEnemies.splice(i, 1);
+      shootLives--;
+      updateShootInfo();
+      if (shootLives <= 0) { endShoot(); return; }
+      continue;
+    }
+    // 撞到玩家
+    if (e.x < shootPlayer.x + shootPlayer.w && e.x + e.w > shootPlayer.x &&
+        e.y < shootPlayer.y + shootPlayer.h && e.y + e.h > shootPlayer.y) {
+      shootEnemies.splice(i, 1);
+      shootLives--;
+      updateShootInfo();
+      if (shootLives <= 0) { endShoot(); return; }
+    }
+  }
+
+  // 子弹击中敌人
+  for (let bi = shootBullets.length - 1; bi >= 0; bi--) {
+    const b = shootBullets[bi];
+    for (let ei = shootEnemies.length - 1; ei >= 0; ei--) {
+      const e = shootEnemies[ei];
+      if (b.x > e.x && b.x < e.x + e.w && b.y > e.y && b.y < e.y + e.h) {
+        shootBullets.splice(bi, 1);
+        shootEnemies.splice(ei, 1);
+        shootScore += 10;
+        updateShootInfo();
+        break;
+      }
+    }
+  }
+
+  drawShoot();
+}
+
+function spawnShootEnemy() {
+  if (!shootPlaying) return;
+  shootEnemies.push({
+    x: 10 + Math.random() * 280,
+    y: -30,
+    w: 28,
+    h: 28,
+    speed: 1.5 + Math.random() * 1.5
+  });
+}
+
+function shootFire() {
+  if (!shootPlaying) return;
+  shootBullets.push({ x: shootPlayer.x + shootPlayer.w / 2, y: shootPlayer.y });
+}
+
+function drawShoot() {
+  if (!shootCtx) return;
+  shootCtx.clearRect(0, 0, 320, 400);
+  // 星空背景
+  shootCtx.fillStyle = 'rgba(255,255,255,.2)';
+  for (let i = 0; i < 25; i++) {
+    shootCtx.fillRect((i * 53) % 320, (i * 97 + Date.now() / 25) % 400, 1, 1);
+  }
+  shootCtx.font = '28px Arial';
+  shootCtx.textAlign = 'center';
+  // 玩家
+  shootCtx.fillText('🚀', shootPlayer.x + shootPlayer.w / 2, shootPlayer.y + 24);
+  // 敌人
+  shootEnemies.forEach(e => shootCtx.fillText('👾', e.x + e.w / 2, e.y + 24));
+  // 子弹
+  shootCtx.fillStyle = '#facc15';
+  shootBullets.forEach(b => {
+    shootCtx.beginPath();
+    shootCtx.arc(b.x, b.y, 3, 0, Math.PI * 2);
+    shootCtx.fill();
+  });
+}
+
+function endShoot() {
+  shootPlaying = false;
+  clearInterval(shootTimer); clearInterval(shootSpawnTimer); clearInterval(shootFireTimer);
+  setMsg('shootMsg', `😵 游戏结束！得分 ${shootScore}`, 'high');
+  if (shootScore > 0) reportScore('shoot', shootScore);
+}
+
+document.getElementById('shootCanvas').addEventListener('touchmove', e => {
+  if (!shootPlaying) return;
+  const rect = e.target.getBoundingClientRect();
+  const x = e.touches[0].clientX - rect.left - 16;
+  shootPlayer.x = Math.max(0, Math.min(320 - shootPlayer.w, x));
+  e.preventDefault();
+}, { passive: false });
+
+/* ================= 连连看 ================= */
+const LLK_ICONS = ['🍎','🍌','🍇','🍓','🍑','🍒','🥝','🍍','🍉','🍊','🍋','🥥'];
+const LLK_ROWS = 8, LLK_COLS = 8;
+let llkGrid = [];
+let llkSelected = null;
+let llkScore = 0;
+let llkPlaying = false;
+
+function initLlk() {
+  const icons = [];
+  for (let i = 0; i < 32; i++) icons.push(LLK_ICONS[i % LLK_ICONS.length]);
+  for (let i = icons.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [icons[i], icons[j]] = [icons[j], icons[i]];
+  }
+  llkGrid = [];
+  let k = 0;
+  for (let r = 0; r < LLK_ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < LLK_COLS; c++) row.push(icons[k++]);
+    llkGrid.push(row);
+  }
+  llkSelected = null;
+  llkScore = 0;
+  llkPlaying = true;
+  renderLlk();
+  setMsg('llkMsg', '点两个相同图案消除，路径最多拐两个弯', '');
+}
+
+function countLlk() {
+  let n = 0;
+  for (let r = 0; r < LLK_ROWS; r++) for (let c = 0; c < LLK_COLS; c++) if (llkGrid[r][c]) n++;
+  return n / 2;
+}
+
+function renderLlk() {
+  const board = document.getElementById('llkBoard');
+  let html = '';
+  for (let r = 0; r < LLK_ROWS; r++) {
+    for (let c = 0; c < LLK_COLS; c++) {
+      const v = llkGrid[r][c];
+      const sel = llkSelected && llkSelected.r === r && llkSelected.c === c;
+      let bg = v ? 'rgba(255,255,255,.08)' : 'transparent';
+      if (sel) bg = '#6366f1';
+      html += `<div style="background:${bg};border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer;min-height:34px" onclick="clickLlk(${r},${c})">${v || ''}</div>`;
+    }
+  }
+  board.innerHTML = html;
+  document.getElementById('llkInfo').textContent = `剩余：${countLlk()} 对`;
+}
+
+function clickLlk(r, c) {
+  if (!llkPlaying) return;
+  const v = llkGrid[r][c];
+  if (!v) return;
+  if (!llkSelected) { llkSelected = { r, c }; renderLlk(); return; }
+  if (llkSelected.r === r && llkSelected.c === c) { llkSelected = null; renderLlk(); return; }
+  if (llkGrid[llkSelected.r][llkSelected.c] !== v) { llkSelected = { r, c }; renderLlk(); return; }
+  if (!llkCanConnect(llkSelected.r, llkSelected.c, r, c)) {
+    setMsg('llkMsg', '这两个连不上，路径最多拐两个弯', 'high');
+    llkSelected = { r, c };
+    renderLlk();
+    return;
+  }
+
+  llkGrid[llkSelected.r][llkSelected.c] = 0;
+  llkGrid[r][c] = 0;
+  llkSelected = null;
+  llkScore += 10;
+  renderLlk();
+  setMsg('llkMsg', '✅ 消除成功 +10', '');
+
+  if (countLlk() === 0) {
+    llkPlaying = false;
+    setMsg('llkMsg', '🎉 全部消除！你就是连连看大师！', 'win');
+    reportScore('llk', llkScore);
+  }
+}
+
+function llkCanConnect(r1, c1, r2, c2) {
+  // 边界外视为空，允许从边缘绕行
+  const empty = (r, c) => {
+    if (r < 0 || r >= LLK_ROWS || c < 0 || c >= LLK_COLS) return true;
+    return llkGrid[r][c] === 0;
+  };
+  const lineClear = (r1, c1, r2, c2) => {
+    if (r1 === r2) {
+      const a = Math.min(c1, c2), b = Math.max(c1, c2);
+      for (let c = a + 1; c < b; c++) if (!empty(r1, c)) return false;
+      return true;
+    }
+    if (c1 === c2) {
+      const a = Math.min(r1, r2), b = Math.max(r1, r2);
+      for (let r = a + 1; r < b; r++) if (!empty(r, c1)) return false;
+      return true;
+    }
+    return false;
+  };
+
+  // 0 拐角
+  if ((r1 === r2 || c1 === c2) && lineClear(r1, c1, r2, c2)) return true;
+
+  // 1 拐角
+  if (empty(r1, c2) && lineClear(r1, c1, r1, c2) && lineClear(r1, c2, r2, c2)) return true;
+  if (empty(r2, c1) && lineClear(r1, c1, r2, c1) && lineClear(r2, c1, r2, c2)) return true;
+
+  // 2 拐角
+  for (let r = 0; r < LLK_ROWS; r++) {
+    for (let c = 0; c < LLK_COLS; c++) {
+      if (!empty(r, c)) continue;
+      // 拐角1 (r, c1) -> 拐角2 (r, c2)
+      if (empty(r, c1) && empty(r, c2) &&
+          lineClear(r1, c1, r, c1) && lineClear(r, c1, r, c2) && lineClear(r, c2, r2, c2)) return true;
+      // 拐角1 (r1, c) -> 拐角2 (r2, c)
+      if (empty(r1, c) && empty(r2, c) &&
+          lineClear(r1, c1, r1, c) && lineClear(r1, c, r2, c) && lineClear(r2, c, r2, c2)) return true;
+    }
+  }
+  return false;
 }
 
 /* ================= 启动 ================= */
