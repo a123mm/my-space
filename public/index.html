@@ -3303,6 +3303,7 @@ function initTD() {
   tdPaused = false;
   tdAuto = false;
   document.getElementById('tdTowerPanel').style.display = 'none';
+  document.getElementById('tdUpBtn').disabled = false;
   ['tdChipArrow', 'tdChipBomb', 'tdChipIce'].forEach((id, i) => {
     document.getElementById(id).classList.toggle('active', i === 0);
   });
@@ -3487,7 +3488,7 @@ function renderTD() {
       const tower = tdTowers.find(t => t.r === r && t.c === c);
       if (tower) {
         const def = TD_TOWERS[tower.type];
-        content = tower.flash > 0 ? '💥' : def.icon;
+        content = `<div style="display:flex;flex-direction:column;align-items:center;line-height:1"><span>${tower.flash > 0 ? '💥' : def.icon}</span><span style="font-size:8px;color:#c7d2fe">Lv${tower.level}</span></div>`;
         bg = def.color;
         if (tdSelectedTower === tower) bg = 'rgba(250,204,21,.55)';
       }
@@ -3552,9 +3553,16 @@ function clickTD(r, c) {
 function showTDPanel() {
   const t = tdSelectedTower;
   const def = TD_TOWERS[t.type];
-  const cost = Math.floor(def.cost * 0.8 * t.level);
+  const btn = document.getElementById('tdUpBtn');
   document.getElementById('tdTowerPanel').style.display = 'block';
-  document.getElementById('tdUpBtn').textContent = `升级 Lv.${t.level + 1}（${cost}金）`;
+  if (t.level >= 5) {
+    btn.textContent = '已满级 Lv.5';
+    btn.disabled = true;
+  } else {
+    const cost = Math.floor(def.cost * 0.8 * t.level);
+    btn.textContent = tdGold >= cost ? `升级 Lv.${t.level + 1}（${cost}金）` : `升级需 ${cost} 金（金币不足）`;
+    btn.disabled = false;
+  }
   document.getElementById('tdSellBtn').textContent = `出售（+${Math.floor(t.invested * 0.6)}金）`;
 }
 
@@ -3570,9 +3578,8 @@ function upgradeTDTower() {
   t.damage = def.damage * (1 + (t.level - 1) * 0.5);
   t.range = def.range + (t.level - 1) * 0.3;
   t.invested += cost;
-  document.getElementById('tdTowerPanel').style.display = 'none';
-  tdSelectedTower = null;
   renderTD();
+  showTDPanel(); // 保持面板显示，可连续升级
   setMsg('tdMsg', `升级到 Lv.${t.level}！`, 'win');
 }
 
