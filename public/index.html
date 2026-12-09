@@ -511,6 +511,24 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 推箱子 -->
+<section id="boxPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="boxInfo">第 1 关 / 3</div>
+    <div id="boxBoard" style="display:grid;gap:2px;max-width:340px;margin:12px auto;aspect-ratio:1;background:rgba(255,255,255,.05);border-radius:12px;padding:6px;user-select:none"></div>
+    <div class="dpad">
+      <div></div><button onclick="boxMove(-1,0)">↑</button><div></div>
+      <button onclick="boxMove(0,-1)">←</button>
+      <button onclick="boxMove(1,0)">↓</button>
+      <button onclick="boxMove(0,1)">→</button>
+    </div>
+    <button class="btn" onclick="initBox()">重新开始</button>
+    <div id="boxMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">把 📦 推到金色目标点即可过关，共 3 关</div>
+  </div>
+</section>
+
 </div>
 
 <script>
@@ -758,7 +776,8 @@ const GAMES = [
   { id: 'tetris', icon: '🧱', name: '俄罗斯方块', desc: '消除方块最高分' },
   { id: 'tank', icon: '🚀', name: '坦克大战', desc: '保卫基地' },
   { id: 'breakout', icon: '🧱', name: '打砖块', desc: '击碎所有砖块' },
-  { id: 'chess', icon: '♟️', name: '中国象棋', desc: '本地双人对战' }
+  { id: 'chess', icon: '♟️', name: '中国象棋', desc: '本地双人对战' },
+  { id: 'box', icon: '📦', name: '推箱子', desc: '把箱子推到目标点' }
 ];
 function openGames() {
   renderGames();
@@ -766,7 +785,13 @@ function openGames() {
 }
 
 function renderGames() {
-  document.getElementById('gameList').innerHTML = GAMES.map(g => {
+  // 读取最近玩过的 3 个游戏
+  const recent = JSON.parse(localStorage.getItem('recentGames') || '[]');
+  const recentGames = recent.map(id => GAMES.find(g => g.id === id)).filter(Boolean);
+  const recentIds = recentGames.map(g => g.id);
+  const otherGames = GAMES.filter(g => !recentIds.includes(g.id));
+
+  const itemHtml = (g) => {
     const best = scores[g.id];
     return `
       <div class="game-item" onclick="openGame('${g.id}')" style="padding:14px 0;border-bottom:1px solid rgba(255,255,255,.06)">
@@ -779,10 +804,25 @@ function renderGames() {
         </div>
         <div style="opacity:.4">›</div>
       </div>`;
-  }).join('');
+  };
+
+  let html = '';
+  if (recentGames.length) {
+    html += `<div style="font-size:12px;opacity:.5;margin:8px 0 4px">🕐 最近玩过</div>`;
+    html += recentGames.map(itemHtml).join('');
+    html += `<div style="font-size:12px;opacity:.5;margin:16px 0 4px">🎮 全部游戏</div>`;
+  }
+  html += otherGames.map(itemHtml).join('');
+  document.getElementById('gameList').innerHTML = html;
 }
 
 function openGame(id) {
+  // 记录最近玩过的游戏（最多 3 个）
+  let recent = JSON.parse(localStorage.getItem('recentGames') || '[]');
+  recent = recent.filter(x => x !== id);
+  recent.unshift(id);
+  localStorage.setItem('recentGames', JSON.stringify(recent.slice(0, 3)));
+
   show(id + 'Page');
   if (id === 'guess') startGuess(g.max || 100);
   if (id === 'math') newMath();
@@ -799,6 +839,7 @@ function openGame(id) {
   if (id === 'tank') initTank();
   if (id === 'breakout') initBreakout();
   if (id === 'chess') initChess();
+  if (id === 'box') initBox();
 }
 
 /* ================= 排行榜 ================= */
@@ -2362,6 +2403,139 @@ async function doSignin() {
     setMsg('signinHint', e.message, 'high');
   }
 }
+
+/* ================= 推箱子 ================= */
+// 关卡数据：# 墙、空格 地板、. 目标点、$ 箱子、* 箱子在目标上、@ 玩家、+ 玩家在目标上
+const BOX_LEVELS = [
+  [
+    "#######",
+    "#     #",
+    "# @$. #",
+    "#     #",
+    "#######"
+  ],
+  [
+    "#######",
+    "#  .  #",
+    "#  $  #",
+    "#  @  #",
+    "#     #",
+    "#######"
+  ],
+  [
+    "########",
+    "#      #",
+    "# .$   #",
+    "#  @   #",
+    "#      #",
+    "########"
+  ]
+];
+let boxLevel = 0;
+let boxMap = [];
+let boxPlayer = { r: 0, c: 0 };
+let boxPlaying = false;
+
+function initBox() {
+  boxLevel = 0;
+  loadBoxLevel();
+}
+
+function loadBoxLevel() {
+  boxMap = BOX_LEVELS[boxLevel].map(row => row.split(''));
+  boxPlayer = { r: 0, c: 0 };
+  for (let r = 0; r < boxMap.length; r++) {
+    for (let c = 0; c < boxMap[r].length; c++) {
+      if (boxMap[r][c] === '@' || boxMap[r][c] === '+') boxPlayer = { r, c };
+    }
+  }
+  boxPlaying = true;
+  document.getElementById('boxInfo').textContent = `第 ${boxLevel + 1} 关 / ${BOX_LEVELS.length}`;
+  renderBox();
+  setMsg('boxMsg', `第 ${boxLevel + 1} 关，推吧！`, '');
+}
+
+function renderBox() {
+  const board = document.getElementById('boxBoard');
+  const colors = {
+    '#': '#4b5563',
+    '.': 'rgba(250,204,21,.15)',
+    '$': '#b45309',
+    '*': '#16a34a',
+    '@': '#1d4ed8',
+    '+': '#15803d'
+  };
+  const texts = { '.': '·', '$': '📦', '*': '📦', '@': '🙂', '+': '🙂' };
+  const rows = boxMap.length;
+  const cols = Math.max(...boxMap.map(r => r.length));
+  board.style.gridTemplateColumns = `repeat(${cols},1fr)`;
+  board.style.gridTemplateRows = `repeat(${rows},1fr)`;
+  let html = '';
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ch = boxMap[r][c] || ' ';
+      const bg = colors[ch] || 'rgba(255,255,255,.05)';
+      const text = texts[ch] || '';
+      html += `<div style="background:${bg};display:flex;align-items:center;justify-content:center;font-size:18px;border-radius:4px">${text}</div>`;
+    }
+  }
+  board.innerHTML = html;
+}
+
+function boxMove(dr, dc) {
+  if (!boxPlaying) return;
+  const nr = boxPlayer.r + dr, nc = boxPlayer.c + dc;
+  const row = boxMap[nr];
+  if (!row || nc < 0 || nc >= row.length) return;
+  const target = row[nc];
+  if (target === '#') return;
+
+  // 前方是箱子：尝试推
+  if (target === '$' || target === '*') {
+    const br = nr + dr, bc = nc + dc;
+    const brow = boxMap[br];
+    if (!brow || bc < 0 || bc >= brow.length) return;
+    const bTarget = brow[bc];
+    if (bTarget === '#' || bTarget === '$' || bTarget === '*') return;
+    brow[bc] = (bTarget === '.') ? '*' : '$';
+    row[nc] = (target === '*') ? '.' : ' ';
+  }
+
+  // 玩家移动
+  boxMap[boxPlayer.r][boxPlayer.c] = (boxMap[boxPlayer.r][boxPlayer.c] === '+') ? '.' : ' ';
+  boxMap[nr][nc] = (boxMap[nr][nc] === '.') ? '+' : '@';
+  boxPlayer = { r: nr, c: nc };
+  renderBox();
+  checkBoxWin();
+}
+
+function checkBoxWin() {
+  let hasBox = false;
+  for (let r = 0; r < boxMap.length; r++) {
+    for (let c = 0; c < boxMap[r].length; c++) {
+      if (boxMap[r][c] === '$') hasBox = true;
+    }
+  }
+  if (hasBox) return;
+
+  boxPlaying = false;
+  if (boxLevel < BOX_LEVELS.length - 1) {
+    boxLevel++;
+    setMsg('boxMsg', `🎉 过关！进入第 ${boxLevel + 1} 关`, 'win');
+    setTimeout(loadBoxLevel, 900);
+  } else {
+    setMsg('boxMsg', '🏆 全部通关！你就是推箱子大师！', 'win');
+    reportScore('box', 100);
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (!document.getElementById('boxPage').classList.contains('active')) return;
+  if (e.key === 'ArrowUp') { boxMove(-1, 0); e.preventDefault(); }
+  if (e.key === 'ArrowDown') { boxMove(1, 0); e.preventDefault(); }
+  if (e.key === 'ArrowLeft') { boxMove(0, -1); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { boxMove(0, 1); e.preventDefault(); }
+});
 
 /* ================= 启动 ================= */
 (async function init() {
