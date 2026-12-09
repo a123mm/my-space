@@ -633,7 +633,7 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
       <button class="chip" id="tdPauseBtn" onclick="toggleTDPause()">⏸️ 暂停</button>
       <button class="chip" id="tdAutoBtn" onclick="toggleTDAuto()">🤖 自动波次</button>
     </div>
-    <button class="btn ghost" onclick="initTD()">重新开始</button>
+    <button class="btn ghost" onclick="restartTD()">重新开始</button>
     <div id="tdMsg" class="msg"></div>
     <div class="info" style="font-size:12px">选塔 → 点空地建造。点已有塔可升级/出售。棕色是敌人路线，别让敌人走到终点！</div>
   </div>
@@ -3284,8 +3284,72 @@ function buildTdPath() {
   return path;
 }
 
+const TD_CHIP_IDS = { arrow: 'tdChipArrow', bomb: 'tdChipBomb', ice: 'tdChipIce' };
+const TD_SAVE_KEY = 'tdSave_v1';
+
+function saveTD() {
+  try {
+    const data = {
+      grid: tdGrid, path: tdPath, enemies: tdEnemies, towers: tdTowers,
+      gold: tdGold, lives: tdLives, wave: tdWave, waveActive: tdWaveActive,
+      spawnQueue: tdSpawnQueue, tick: tdTick, paused: tdPaused, auto: tdAuto,
+      selectedType: tdSelectedType
+    };
+    localStorage.setItem(TD_SAVE_KEY, JSON.stringify(data));
+  } catch (e) {}
+}
+
+function loadTD() {
+  try {
+    const raw = localStorage.getItem(TD_SAVE_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d || !d.grid || !d.towers) return false;
+    tdGrid = d.grid;
+    tdPath = d.path && d.path.length ? d.path : buildTdPath();
+    tdEnemies = d.enemies || [];
+    tdTowers = d.towers;
+    tdGold = d.gold || 0;
+    tdLives = d.lives || 0;
+    tdWave = d.wave || 0;
+    tdWaveActive = !!d.waveActive;
+    tdSpawnQueue = d.spawnQueue || [];
+    tdTick = d.tick || 0;
+    tdPaused = !!d.paused;
+    tdAuto = !!d.auto;
+    tdSelectedType = d.selectedType || 'arrow';
+    tdSelectedTower = null;
+    tdPlaying = true;
+    return true;
+  } catch (e) { return false; }
+}
+
+function clearTDSave() {
+  try { localStorage.removeItem(TD_SAVE_KEY); } catch (e) {}
+}
+
 function initTD() {
   clearInterval(tdTimer);
+  if (loadTD()) {
+    // 恢复存档
+    document.getElementById('tdTowerPanel').style.display = 'none';
+    document.getElementById('tdUpBtn').disabled = false;
+    Object.keys(TD_CHIP_IDS).forEach(t => {
+      document.getElementById(TD_CHIP_IDS[t]).classList.toggle('active', t === tdSelectedType);
+    });
+    document.getElementById('tdPauseBtn').textContent = tdPaused ? '▶️ 继续' : '⏸️ 暂停';
+    document.getElementById('tdPauseBtn').classList.toggle('active', tdPaused);
+    document.getElementById('tdAutoBtn').classList.toggle('active', tdAuto);
+    renderTD();
+    setMsg('tdMsg', `📂 已恢复存档：第 ${tdWave} 波，继续守！`, 'win');
+    tdTimer = setInterval(tdLoop, 100);
+    return;
+  }
+  newTD();
+}
+
+function newTD() {
+  clearTDSave();
   tdGrid = Array(TD_SIZE).fill(0).map(() => Array(TD_SIZE).fill(0));
   tdPath = buildTdPath();
   tdPath.forEach(p => { tdGrid[p.r][p.c] = 1; });
@@ -3304,8 +3368,8 @@ function initTD() {
   tdAuto = false;
   document.getElementById('tdTowerPanel').style.display = 'none';
   document.getElementById('tdUpBtn').disabled = false;
-  ['tdChipArrow', 'tdChipBomb', 'tdChipIce'].forEach((id, i) => {
-    document.getElementById(id).classList.toggle('active', i === 0);
+  Object.keys(TD_CHIP_IDS).forEach(t => {
+    document.getElementById(TD_CHIP_IDS[t]).classList.toggle('active', t === 'arrow');
   });
   document.getElementById('tdPauseBtn').textContent = '⏸️ 暂停';
   document.getElementById('tdPauseBtn').classList.remove('active');
@@ -3365,6 +3429,7 @@ function nextWave() {
     setMsg('tdMsg', `第 ${tdWave} 波来了！${count} 个敌人`, '');
   }
   updateTDInfo();
+  saveTD();
 }
 
 function makeTDBoss(wave) {
@@ -3384,18 +3449,21 @@ function toggleTDPause() {
   btn.textContent = tdPaused ? '▶️ 继续' : '⏸️ 暂停';
   btn.classList.toggle('active', tdPaused);
   setMsg('tdMsg', tdPaused ? '⏸️ 已暂停' : '▶️ 继续战斗', '');
+  saveTD();
 }
 
 function toggleTDAuto() {
   tdAuto = !tdAuto;
   document.getElementById('tdAutoBtn').classList.toggle('active', tdAuto);
   setMsg('tdMsg', tdAuto ? '🤖 自动波次已开启（波次清空 2.5 秒后自动下一波）' : '自动波次已关闭', '');
+  saveTD();
 }
 
 function tdLoop() {
   if (!tdPlaying) return;
   if (tdPaused) return;
   tdTick++;
+  if (tdTick % 10 === 0) saveTD(); // 每秒自动存档
   const now = Date.now();
 
   if (tdSpawnQueue.length && tdTick % 6 === 0) {
@@ -3547,6 +3615,7 @@ function clickTD(r, c) {
     invested: def.cost
   });
   renderTD();
+  saveTD();
   setMsg('tdMsg', `${def.icon} ${def.name} 建造完成`, '');
 }
 
@@ -3580,6 +3649,7 @@ function upgradeTDTower() {
   t.invested += cost;
   renderTD();
   showTDPanel(); // 保持面板显示，可连续升级
+  saveTD();
   setMsg('tdMsg', `升级到 Lv.${t.level}！`, 'win');
 }
 
@@ -3593,12 +3663,19 @@ function sellTDTower() {
   tdSelectedTower = null;
   document.getElementById('tdTowerPanel').style.display = 'none';
   renderTD();
+  saveTD();
   setMsg('tdMsg', `出售 +${refund} 金币`, '');
+}
+
+function restartTD() {
+  if (!confirm('确定重新开始？当前塔防进度会清空')) return;
+  newTD();
 }
 
 function endTD() {
   tdPlaying = false;
   clearInterval(tdTimer);
+  clearTDSave();
   setMsg('tdMsg', `😵 基地被攻破了！坚持到第 ${tdWave} 波`, 'high');
   if (tdWave >= 3) reportScore('td', tdWave * 10);
 }
