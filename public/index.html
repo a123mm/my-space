@@ -662,6 +662,10 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
       <button class="chip" id="tdMap3" onclick="setTDMap(3,this)">🗺️ 地图3</button>
     </div>
     <div class="chips" style="margin-top:8px">
+      <button class="chip active" id="tdDiffNormal" onclick="setTDDiff('normal',this)">😊 普通</button>
+      <button class="chip" id="tdDiffHell" onclick="setTDDiff('hell',this)">🔥 地狱</button>
+    </div>
+    <div class="chips" style="margin-top:8px">
       <button class="chip active" id="tdSlot1" onclick="switchTDSlot(1)">💾 存档1</button>
       <button class="chip" id="tdSlot2" onclick="switchTDSlot(2)">💾 存档2</button>
       <button class="chip" id="tdSlot3" onclick="switchTDSlot(3)">💾 存档3</button>
@@ -3418,6 +3422,15 @@ function buildTdPath3() {
 }
 
 let tdMapId = 1;
+
+function setTDDiff(diff, el) {
+  tdDifficulty = diff;
+  document.getElementById('tdDiffNormal').classList.remove('active');
+  document.getElementById('tdDiffHell').classList.remove('active');
+  if (el) el.classList.add('active');
+  setMsg('tdMsg', diff === 'hell' ? '🔥 地狱模式：怪血×8、速度×1.2、奖励×3' : '😊 普通模式', '');
+  saveTD();
+}
 let tdBestWave = parseInt(localStorage.getItem('tdBestWave') || '0', 10) || 0;
 let tdKills = parseInt(localStorage.getItem('tdKills') || '0', 10) || 0;
 let tdAch = JSON.parse(localStorage.getItem('tdAch') || '{}');
@@ -3492,6 +3505,7 @@ function setTDMap(id, el) {
 const TD_CHIP_IDS = { arrow: 'tdChipArrow', bomb: 'tdChipBomb', ice: 'tdChipIce', poison: 'tdChipPoison', laser: 'tdChipLaser' };
 const TD_SLOTS = 3;
 let tdSlot = parseInt(localStorage.getItem('tdCurrentSlot') || '1', 10) || 1;
+let tdDifficulty = 'normal';
 function tdSaveKey(slot) { return 'tdSave_v1_slot' + slot; }
 // 旧单存档迁移到存档1
 try {
@@ -3508,7 +3522,7 @@ function saveTD() {
       grid: tdGrid, path: tdPath, enemies: tdEnemies, towers: tdTowers,
       gold: tdGold, lives: tdLives, wave: tdWave, waveActive: tdWaveActive,
       spawnQueue: tdSpawnQueue, tick: tdTick, paused: tdPaused, auto: tdAuto,
-      selectedType: tdSelectedType, mapId: tdMapId
+      selectedType: tdSelectedType, mapId: tdMapId, difficulty: tdDifficulty
     };
     localStorage.setItem(tdSaveKey(tdSlot), JSON.stringify(data));
     localStorage.setItem('tdCurrentSlot', String(tdSlot));
@@ -3535,6 +3549,7 @@ function loadTD() {
     tdAuto = !!d.auto;
     tdSelectedType = d.selectedType || 'arrow';
     tdMapId = d.mapId || 1;
+    tdDifficulty = d.difficulty || 'normal';
     tdSelectedTower = null;
     tdPlaying = true;
     return true;
@@ -3574,8 +3589,10 @@ function switchTDSlot(slot) {
     document.getElementById('tdPauseBtn').textContent = tdPaused ? '▶️ 继续' : '⏸️ 暂停';
     document.getElementById('tdPauseBtn').classList.toggle('active', tdPaused);
     document.getElementById('tdAutoBtn').classList.toggle('active', tdAuto);
+    document.getElementById('tdDiffNormal').classList.toggle('active', tdDifficulty !== 'hell');
+    document.getElementById('tdDiffHell').classList.toggle('active', tdDifficulty === 'hell');
     renderTD();
-    setMsg('tdMsg', `📂 已切换到存档 ${slot}：第 ${tdWave} 波`, 'win');
+    setMsg('tdMsg', `📂 已切换到存档 ${slot}：第 ${tdWave} 波${tdDifficulty === 'hell' ? '（地狱）' : ''}`, 'win');
     tdTimer = setInterval(tdLoop, 100);
   } else {
     newTD();
@@ -3599,8 +3616,10 @@ function initTD() {
     document.getElementById('tdPauseBtn').textContent = tdPaused ? '▶️ 继续' : '⏸️ 暂停';
     document.getElementById('tdPauseBtn').classList.toggle('active', tdPaused);
     document.getElementById('tdAutoBtn').classList.toggle('active', tdAuto);
+    document.getElementById('tdDiffNormal').classList.toggle('active', tdDifficulty !== 'hell');
+    document.getElementById('tdDiffHell').classList.toggle('active', tdDifficulty === 'hell');
     renderTD();
-    setMsg('tdMsg', `📂 已恢复存档：第 ${tdWave} 波，继续守！`, 'win');
+    setMsg('tdMsg', `📂 已恢复存档：第 ${tdWave} 波${tdDifficulty === 'hell' ? '（地狱模式）' : ''}，继续守！`, 'win');
     tdTimer = setInterval(tdLoop, 100);
     return;
   }
@@ -3627,6 +3646,8 @@ function newTD() {
   tdPaused = false;
   tdAuto = false;
   document.getElementById('tdTowerPanel').style.display = 'none';
+  document.getElementById('tdDiffNormal').classList.add('active');
+  document.getElementById('tdDiffHell').classList.remove('active');
   document.getElementById('tdUpBtn').disabled = false;
   Object.keys(TD_CHIP_IDS).forEach(t => {
     document.getElementById(TD_CHIP_IDS[t]).classList.toggle('active', t === 'arrow');
@@ -3664,13 +3685,17 @@ function makeTDEnemy(type, wave) {
     flyer:  { hp: 15, speed: 0.07, icon: '🦅', reward: 18 }
   };
   const b = base[type];
+  const hell = tdDifficulty === 'hell';
+  const hpMult = hell ? 8 : 1;
+  const spdMult = hell ? 1.2 : 1;
+  const rewardMult = hell ? 3 : 1;
   // 难度提升：血量随波次增长更快，奖励也同步提升
-  const hp = b.hp + wave * 15;
+  const hp = (b.hp + wave * 15) * hpMult;
   return {
     type, icon: b.icon,
-    reward: b.reward + wave * 2,
+    reward: Math.floor((b.reward + wave * 2) * rewardMult),
     hp, maxHp: hp,
-    speed: b.speed + wave * 0.003,
+    speed: (b.speed + wave * 0.003) * spdMult,
     pos: 0,
     slowUntil: 0,
     poisonUntil: 0,
@@ -3704,11 +3729,12 @@ function nextWave() {
 }
 
 function makeTDBoss(wave) {
-  const hp = 300 + wave * 100;
+  const hell = tdDifficulty === 'hell';
+  const hp = (300 + wave * 100) * (hell ? 8 : 1);
   return {
-    type: 'boss', icon: '👑', reward: 100 + wave * 5,
+    type: 'boss', icon: '👑', reward: Math.floor((100 + wave * 5) * (hell ? 3 : 1)),
     hp, maxHp: hp,
-    speed: 0.02 + wave * 0.001,
+    speed: (0.02 + wave * 0.001) * (hell ? 1.2 : 1),
     pos: 0,
     slowUntil: 0,
     poisonUntil: 0,
