@@ -4009,7 +4009,12 @@ function restartTD() {
 function endTD() {
   tdPlaying = false;
   clearInterval(tdTimer);
-  clearTDSave();
+  // 不再清档：战败后保留进度，基地恢复 10 血，当前波从剩余敌人继续
+  tdEnemies = [];
+  tdLives = 10;
+  tdPaused = false;
+  tdWaveActive = tdSpawnQueue.length > 0;
+  saveTD();
   // 更新最高波次记录
   let extra = '';
   if (tdWave > tdBestWave) {
@@ -4017,7 +4022,7 @@ function endTD() {
     try { localStorage.setItem('tdBestWave', String(tdBestWave)); } catch (e) {}
     extra = '　🏆 新纪录！';
   }
-  setMsg('tdMsg', `😵 基地被攻破了！坚持到第 ${tdWave} 波${extra}`, 'high');
+  setMsg('tdMsg', `😵 基地被攻破了！坚持到第 ${tdWave} 波${extra}。存档已保留，重新进来可从本波继续`, 'high');
   if (tdWave >= 3) reportScore('td', tdWave * 10);
   checkTDAchievements();
   updateTDInfo();
