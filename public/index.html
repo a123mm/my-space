@@ -3438,7 +3438,7 @@ function setTDDiff(diff, el) {
   }
 
   setMsg('tdMsg', diff === 'hell'
-    ? '🔥 地狱模式已生效（未出场和后续敌人变强，已出场的不变）'
+    ? '🔥 地狱模式已生效（怪血×12，能打，看得见）'
     : '😊 普通模式已生效（后续敌人恢复）', '');
   saveTD();
   renderTD();
@@ -3698,9 +3698,9 @@ function makeTDEnemy(type, wave) {
   };
   const b = base[type];
   const hell = tdDifficulty === 'hell';
-  const hpMult = hell ? 30 : 1;
-  const spdMult = hell ? 1.2 : 1;
-  const rewardMult = hell ? 5 : 1;
+  const hpMult = hell ? 12 : 1;
+  const spdMult = hell ? 1.15 : 1;
+  const rewardMult = hell ? 4 : 1;
   // 难度提升：血量随波次增长更快，奖励也同步提升
   const hp = (b.hp + wave * 15) * hpMult;
   return {
@@ -3742,9 +3742,9 @@ function nextWave() {
 
 function makeTDBoss(wave) {
   const hell = tdDifficulty === 'hell';
-  const hp = (300 + wave * 100) * (hell ? 15 : 1);
+  const hp = (300 + wave * 100) * (hell ? 8 : 1);
   return {
-    type: 'boss', icon: '👑', reward: Math.floor((100 + wave * 5) * (hell ? 5 : 1)),
+    type: 'boss', icon: '👑', reward: Math.floor((100 + wave * 5) * (hell ? 4 : 1)),
     hp, maxHp: hp,
     speed: (0.02 + wave * 0.001) * (hell ? 1.2 : 1),
     pos: 0,
