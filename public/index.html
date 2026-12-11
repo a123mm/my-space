@@ -237,8 +237,8 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
 
     <div class="card" id="tdResumeCard" style="display:none;border-color:#38bdf8;background:rgba(56,189,248,.06)">
       <div class="card-title" style="color:#38bdf8">🏰 塔防存档</div>
-      <div class="info" id="tdResumeInfo"></div>
-      <button class="btn green" style="margin-top:10px" onclick="openGame('td')">继续塔防</button>
+      <div id="tdResumeInfo" style="font-size:13px;opacity:.75;margin-bottom:8px"></div>
+      <div id="tdResumeSlots"></div>
     </div>
 
     <div class="card" id="adminCard" style="display:none;border-color:#facc15;background:rgba(250,204,21,.06)">
@@ -660,6 +660,11 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
       <button class="chip active" id="tdMap1" onclick="setTDMap(1,this)">🗺️ 地图1</button>
       <button class="chip" id="tdMap2" onclick="setTDMap(2,this)">🗺️ 地图2</button>
       <button class="chip" id="tdMap3" onclick="setTDMap(3,this)">🗺️ 地图3</button>
+    </div>
+    <div class="chips" style="margin-top:8px">
+      <button class="chip active" id="tdSlot1" onclick="switchTDSlot(1)">💾 存档1</button>
+      <button class="chip" id="tdSlot2" onclick="switchTDSlot(2)">💾 存档2</button>
+      <button class="chip" id="tdSlot3" onclick="switchTDSlot(3)">💾 存档3</button>
     </div>
     <div id="tdTowerPanel" style="display:none;margin-top:8px">
       <button class="btn" style="display:inline-block;width:48%;margin:0 1%" onclick="upgradeTDTower()" id="tdUpBtn">升级</button>
@@ -3039,21 +3044,41 @@ async function postAnnouncement() {
   }
 }
 
-// 主页显示塔防存档入口
+// 主页显示塔防多存档入口
 function renderTDResume() {
   const card = document.getElementById('tdResumeCard');
+  const box = document.getElementById('tdResumeSlots');
   try {
-    const raw = localStorage.getItem('tdSave_v1');
-    if (!raw) { card.style.display = 'none'; return; }
-    const d = JSON.parse(raw);
-    if (!d || !d.towers) { card.style.display = 'none'; return; }
+    let any = false;
+    let html = '';
+    for (let i = 1; i <= 3; i++) {
+      let info = '空存档';
+      try {
+        const raw = localStorage.getItem('tdSave_v1_slot' + i);
+        if (raw) {
+          const d = JSON.parse(raw);
+          if (d && d.towers) {
+            info = `第 ${d.wave || 0} 波 · ${d.gold || 0} 金`;
+            any = true;
+          }
+        }
+      } catch (e) {}
+      html += `<button class="btn ${i === tdSlot ? '' : 'ghost'}" style="margin-top:6px;padding:11px;font-size:14px" onclick="openTDSlot(${i})">💾 存档${i}：${info}</button>`;
+    }
+    box.innerHTML = html;
+    if (!any) { card.style.display = 'none'; return; }
     card.style.display = 'block';
-    const best = tdBestWave > 0 ? `　🏆 最高 ${tdBestWave}` : '';
-    document.getElementById('tdResumeInfo').textContent =
-      `第 ${d.wave || 0} 波　💰 ${d.gold || 0}　❤️ ${d.lives || 0}${best}`;
+    const best = tdBestWave > 0 ? `　🏆 最高 ${tdBestWave} 波` : '';
+    document.getElementById('tdResumeInfo').textContent = `共 3 个存档槽${best}`;
   } catch (e) {
     card.style.display = 'none';
   }
+}
+
+function openTDSlot(slot) {
+  tdSlot = slot;
+  try { localStorage.setItem('tdCurrentSlot', String(slot)); } catch (e) {}
+  openGame('td');
 }
 
 /* ================= 打飞机 ================= */
@@ -3465,7 +3490,17 @@ function setTDMap(id, el) {
 }
 
 const TD_CHIP_IDS = { arrow: 'tdChipArrow', bomb: 'tdChipBomb', ice: 'tdChipIce', poison: 'tdChipPoison', laser: 'tdChipLaser' };
-const TD_SAVE_KEY = 'tdSave_v1';
+const TD_SLOTS = 3;
+let tdSlot = parseInt(localStorage.getItem('tdCurrentSlot') || '1', 10) || 1;
+function tdSaveKey(slot) { return 'tdSave_v1_slot' + slot; }
+// 旧单存档迁移到存档1
+try {
+  const oldSave = localStorage.getItem('tdSave_v1');
+  if (oldSave) {
+    if (!localStorage.getItem('tdSave_v1_slot1')) localStorage.setItem('tdSave_v1_slot1', oldSave);
+    localStorage.removeItem('tdSave_v1');
+  }
+} catch (e) {}
 
 function saveTD() {
   try {
@@ -3475,13 +3510,14 @@ function saveTD() {
       spawnQueue: tdSpawnQueue, tick: tdTick, paused: tdPaused, auto: tdAuto,
       selectedType: tdSelectedType, mapId: tdMapId
     };
-    localStorage.setItem(TD_SAVE_KEY, JSON.stringify(data));
+    localStorage.setItem(tdSaveKey(tdSlot), JSON.stringify(data));
+    localStorage.setItem('tdCurrentSlot', String(tdSlot));
   } catch (e) {}
 }
 
 function loadTD() {
   try {
-    const raw = localStorage.getItem(TD_SAVE_KEY);
+    const raw = localStorage.getItem(tdSaveKey(tdSlot));
     if (!raw) return false;
     const d = JSON.parse(raw);
     if (!d || !d.grid || !d.towers) return false;
@@ -3506,7 +3542,46 @@ function loadTD() {
 }
 
 function clearTDSave() {
-  try { localStorage.removeItem(TD_SAVE_KEY); } catch (e) {}
+  try { localStorage.removeItem(tdSaveKey(tdSlot)); } catch (e) {}
+}
+
+function updateSlotChips() {
+  for (let i = 1; i <= TD_SLOTS; i++) {
+    const el = document.getElementById('tdSlot' + i);
+    if (!el) continue;
+    let has = false;
+    try { has = !!localStorage.getItem(tdSaveKey(i)); } catch (e) {}
+    el.classList.toggle('active', i === tdSlot);
+    el.textContent = `💾 存档${i}${has ? ' ✅' : ''}`;
+  }
+}
+
+function switchTDSlot(slot) {
+  if (slot === tdSlot) return;
+  clearInterval(tdTimer);
+  if (tdPlaying) saveTD(); // 切换前保存当前槽位
+  tdSlot = slot;
+  localStorage.setItem('tdCurrentSlot', String(slot));
+  if (loadTD()) {
+    document.getElementById('tdTowerPanel').style.display = 'none';
+    document.getElementById('tdUpBtn').disabled = false;
+    Object.keys(TD_CHIP_IDS).forEach(t => {
+      document.getElementById(TD_CHIP_IDS[t]).classList.toggle('active', t === tdSelectedType);
+    });
+    document.getElementById('tdMap1').classList.toggle('active', tdMapId === 1);
+    document.getElementById('tdMap2').classList.toggle('active', tdMapId === 2);
+    document.getElementById('tdMap3').classList.toggle('active', tdMapId === 3);
+    document.getElementById('tdPauseBtn').textContent = tdPaused ? '▶️ 继续' : '⏸️ 暂停';
+    document.getElementById('tdPauseBtn').classList.toggle('active', tdPaused);
+    document.getElementById('tdAutoBtn').classList.toggle('active', tdAuto);
+    renderTD();
+    setMsg('tdMsg', `📂 已切换到存档 ${slot}：第 ${tdWave} 波`, 'win');
+    tdTimer = setInterval(tdLoop, 100);
+  } else {
+    newTD();
+    setMsg('tdMsg', `💾 存档 ${slot} 是空的，开始新游戏`, '');
+  }
+  updateSlotChips();
 }
 
 function initTD() {
@@ -3530,6 +3605,7 @@ function initTD() {
     return;
   }
   newTD();
+  updateSlotChips();
 }
 
 function newTD() {
@@ -3564,6 +3640,7 @@ function newTD() {
   renderTD();
   setMsg('tdMsg', `地图 ${tdMapId} 开始！选塔 → 点空地建造`, '');
   tdTimer = setInterval(tdLoop, 100);
+  updateSlotChips();
 }
 
 function selectTDTower(type, el) {
