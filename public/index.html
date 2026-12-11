@@ -3428,7 +3428,7 @@ function setTDDiff(diff, el) {
   document.getElementById('tdDiffNormal').classList.remove('active');
   document.getElementById('tdDiffHell').classList.remove('active');
   if (el) el.classList.add('active');
-  setMsg('tdMsg', diff === 'hell' ? '🔥 地狱模式：怪血×8、速度×1.2、奖励×3' : '😊 普通模式', '');
+  setMsg('tdMsg', diff === 'hell' ? '🔥 地狱模式：怪血×30、速度×1.2、奖励×5' : '😊 普通模式', '');
   saveTD();
 }
 let tdBestWave = parseInt(localStorage.getItem('tdBestWave') || '0', 10) || 0;
@@ -3686,9 +3686,9 @@ function makeTDEnemy(type, wave) {
   };
   const b = base[type];
   const hell = tdDifficulty === 'hell';
-  const hpMult = hell ? 8 : 1;
+  const hpMult = hell ? 30 : 1;
   const spdMult = hell ? 1.2 : 1;
-  const rewardMult = hell ? 3 : 1;
+  const rewardMult = hell ? 5 : 1;
   // 难度提升：血量随波次增长更快，奖励也同步提升
   const hp = (b.hp + wave * 15) * hpMult;
   return {
@@ -3730,9 +3730,9 @@ function nextWave() {
 
 function makeTDBoss(wave) {
   const hell = tdDifficulty === 'hell';
-  const hp = (300 + wave * 100) * (hell ? 8 : 1);
+  const hp = (300 + wave * 100) * (hell ? 15 : 1);
   return {
-    type: 'boss', icon: '👑', reward: Math.floor((100 + wave * 5) * (hell ? 3 : 1)),
+    type: 'boss', icon: '👑', reward: Math.floor((100 + wave * 5) * (hell ? 5 : 1)),
     hp, maxHp: hp,
     speed: (0.02 + wave * 0.001) * (hell ? 1.2 : 1),
     pos: 0,
