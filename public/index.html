@@ -631,6 +631,18 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 斗兽棋 -->
+<section id="junglePage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="jungleInfo">白方回合</div>
+    <div id="jungleBoard" style="display:grid;grid-template-columns:repeat(7,1fr);grid-template-rows:repeat(9,1fr);gap:1px;max-width:300px;margin:12px auto;aspect-ratio:7/9;background:#1e293b;padding:4px;border-radius:8px;user-select:none"></div>
+    <button class="btn ghost" onclick="initJungle()">重新开始</button>
+    <div id="jungleMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">白先手。大吃小，鼠吃象，象不能吃鼠。蓝色是河（只有鼠能进，狮虎可跳）。金色陷阱会让对方棋子变弱。进对方兽穴获胜。两人共用手机轮流点！</div>
+  </div>
+</section>
+
 <!-- 塔防 -->
 <section id="tdPage" class="screen">
   <button class="back" onclick="openGames()">← 返回大厅</button>
@@ -924,7 +936,8 @@ const GAMES = [
   { id: 'shoot', icon: '🚀', name: '打飞机', desc: '击落敌机最高分' },
   { id: 'llk', icon: '🍎', name: '连连看', desc: '消除全部图案' },
   { id: 'td', icon: '🏰', name: '塔防', desc: '造塔守家' },
-  { id: 'checkers', icon: '🔴', name: '跳棋', desc: '本地双人吃子' }
+  { id: 'checkers', icon: '🔴', name: '跳棋', desc: '本地双人吃子' },
+  { id: 'jungle', icon: '🦁', name: '斗兽棋', desc: '大吃小斗兽' }
 ];
 function openGames() {
   renderGames();
@@ -994,6 +1007,7 @@ function openGame(id) {
   if (id === 'llk') initLlk();
   if (id === 'td') initTD();
   if (id === 'checkers') initCheckers();
+  if (id === 'jungle') initJungle();
 }
 
 /* ================= 排行榜 ================= */
@@ -4004,6 +4018,229 @@ function checkCheckersEnd() {
     setMsg('checkersMsg', `🎉 ${winner}获胜！（对方无棋可走）`, 'win');
     reportScore('checkers', 100);
     renderCheckers();
+  }
+}
+
+/* ================= 斗兽棋 ================= */
+const JUNGLE_ROWS = 9, JUNGLE_COLS = 7;
+const JUNGLE_EMOJI = { 1: '🐭', 2: '🐱', 3: '🐶', 4: '🐺', 5: '🐆', 6: '🐯', 7: '🦁', 8: '🐘' };
+let jungleBoard = [];
+let jungleTurn = 1; // 1 白 2 黑
+let jungleSelected = null;
+let jungleOver = false;
+
+function isWater(r, c) {
+  return r >= 3 && r <= 5 && (c === 1 || c === 2 || c === 4 || c === 5);
+}
+function isTrap(r, c) {
+  return (r === 0 && (c === 2 || c === 4)) || (r === 1 && c === 3) ||
+         (r === 8 && (c === 2 || c === 4)) || (r === 7 && c === 3);
+}
+function isDen(r, c) {
+  return (r === 0 && c === 3) || (r === 8 && c === 3);
+}
+// 陷阱内对方棋子等级变 0
+function effectiveRank(v, r, c) {
+  let rank = Math.abs(v);
+  if (v > 0 && r <= 1 && isTrap(r, c)) rank = 0;
+  if (v < 0 && r >= 7 && isTrap(r, c)) rank = 0;
+  return rank;
+}
+
+function initJungle() {
+  jungleBoard = Array(JUNGLE_ROWS).fill(0).map(() => Array(JUNGLE_COLS).fill(0));
+  // 黑方（上）
+  jungleBoard[0][0] = -7; // 狮
+  jungleBoard[0][2] = -8; // 象
+  jungleBoard[0][4] = -6; // 虎
+  jungleBoard[1][3] = -3; // 狗
+  jungleBoard[2][0] = -1; // 鼠
+  jungleBoard[2][2] = -2; // 猫
+  jungleBoard[2][4] = -5; // 豹
+  jungleBoard[2][6] = -4; // 狼
+  // 白方（下）
+  jungleBoard[8][0] = 7;
+  jungleBoard[8][2] = 8;
+  jungleBoard[8][4] = 6;
+  jungleBoard[7][3] = 3;
+  jungleBoard[6][0] = 1;
+  jungleBoard[6][2] = 2;
+  jungleBoard[6][4] = 5;
+  jungleBoard[6][6] = 4;
+  jungleTurn = 1;
+  jungleSelected = null;
+  jungleOver = false;
+  renderJungle();
+  setMsg('jungleMsg', '白方先走，点击棋子再点目标格', '');
+}
+
+function jungleMoves(board, r, c) {
+  const v = board[r][c];
+  if (!v) return [];
+  const color = v > 0 ? 1 : 2;
+  const rank = Math.abs(v);
+  const moves = [];
+  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+  for (const [dr, dc] of dirs) {
+    const nr = r + dr, nc = c + dc;
+    if (nr < 0 || nr >= JUNGLE_ROWS || nc < 0 || nc >= JUNGLE_COLS) continue;
+    // 自己兽穴不能进
+    if (isDen(nr, nc) && ((color === 1 && nr === 8) || (color === 2 && nr === 0))) continue;
+    const target = board[nr][nc];
+    if (target && Math.sign(target) === color) continue;
+
+    const nowWater = isWater(r, c);
+    const nextWater = isWater(nr, nc);
+
+    if (nextWater) {
+      if (rank !== 1) continue; // 只有鼠能入水
+      if (target) {
+        if (Math.sign(target) !== color) moves.push({ r: nr, c: nc, capture: true });
+      } else {
+        moves.push({ r: nr, c: nc });
+      }
+      continue;
+    }
+
+    if (nowWater) {
+      // 鼠从水里上岸：不能吃岸上棋子
+      if (!target) moves.push({ r: nr, c: nc });
+      continue;
+    }
+
+    if (!target) {
+      moves.push({ r: nr, c: nc });
+    } else {
+      const myRank = effectiveRank(v, r, c);
+      const targetRank = effectiveRank(target, nr, nc);
+      let canEat = false;
+      if (rank === 1 && Math.abs(target) === 8) canEat = true;
+      else if (rank === 8 && Math.abs(target) === 1) canEat = false;
+      else canEat = myRank >= targetRank;
+      if (canEat) moves.push({ r: nr, c: nc, capture: true });
+    }
+  }
+
+  // 狮虎跳河
+  if (rank === 6 || rank === 7) {
+    for (const [dr, dc] of dirs) {
+      let nr = r + dr, nc = c + dc;
+      if (nr < 0 || nr >= JUNGLE_ROWS || nc < 0 || nc >= JUNGLE_COLS) continue;
+      if (!isWater(nr, nc)) continue;
+      let hasMouse = false;
+      while (nr >= 0 && nr < JUNGLE_ROWS && nc >= 0 && nc < JUNGLE_COLS && isWater(nr, nc)) {
+        if (Math.abs(board[nr][nc]) === 1) hasMouse = true;
+        nr += dr; nc += dc;
+      }
+      if (hasMouse) continue;
+      if (nr < 0 || nr >= JUNGLE_ROWS || nc < 0 || nc >= JUNGLE_COLS) continue;
+      const target = board[nr][nc];
+      if (target && Math.sign(target) === color) continue;
+      if (target) {
+        const myRank = effectiveRank(v, r, c);
+        const targetRank = effectiveRank(target, nr, nc);
+        if (!(myRank >= targetRank)) continue;
+      }
+      moves.push({ r: nr, c: nc, jump: true });
+    }
+  }
+  return moves;
+}
+
+function renderJungle() {
+  const board = document.getElementById('jungleBoard');
+  let html = '';
+  for (let r = 0; r < JUNGLE_ROWS; r++) {
+    for (let c = 0; c < JUNGLE_COLS; c++) {
+      const v = jungleBoard[r][c];
+      const sel = jungleSelected && jungleSelected.r === r && jungleSelected.c === c;
+      let bg = '#3b2f2f';
+      if (isWater(r, c)) bg = '#1e40af';
+      if (isTrap(r, c)) bg = '#b45309';
+      if (isDen(r, c)) bg = (r === 0 ? '#7f1d1d' : '#14532d');
+      if (v) bg = v > 0 ? '#e2e8f0' : '#1f2937';
+      if (sel) bg = '#facc15';
+      const content = v ? JUNGLE_EMOJI[Math.abs(v)] : '';
+      html += `<div style="background:${bg};display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;border-radius:3px" onclick="clickJungle(${r},${c})">${content}</div>`;
+    }
+  }
+  board.innerHTML = html;
+  document.getElementById('jungleInfo').textContent = jungleOver ? '游戏结束' : (jungleTurn === 1 ? '白方回合' : '黑方回合');
+}
+
+function clickJungle(r, c) {
+  if (jungleOver) return;
+  const v = jungleBoard[r][c];
+  if (v && Math.sign(v) === (jungleTurn === 1 ? 1 : -1)) {
+    jungleSelected = { r, c };
+    renderJungle();
+    return;
+  }
+  if (!jungleSelected) return;
+  const moves = jungleMoves(jungleBoard, jungleSelected.r, jungleSelected.c);
+  const move = moves.find(m => m.r === r && m.c === c);
+  if (!move) {
+    setMsg('jungleMsg', '不能走到那里', 'high');
+    return;
+  }
+  const fromR = jungleSelected.r, fromC = jungleSelected.c;
+  const piece = jungleBoard[fromR][fromC];
+  jungleBoard[fromR][fromC] = 0;
+  jungleBoard[r][c] = piece;
+  jungleSelected = null;
+  renderJungle();
+
+  // 进对方兽穴获胜
+  if ((piece > 0 && r === 0 && c === 3) || (piece < 0 && r === 8 && c === 3)) {
+    jungleOver = true;
+    const winner = piece > 0 ? '白方' : '黑方';
+    setMsg('jungleMsg', `🎉 ${winner}进兽穴获胜！`, 'win');
+    reportScore('jungle', 100);
+    renderJungle();
+    return;
+  }
+
+  jungleTurn = 3 - jungleTurn;
+  renderJungle();
+  checkJungleEnd();
+  if (!jungleOver) setMsg('jungleMsg', jungleTurn === 1 ? '白方回合' : '黑方回合', '');
+}
+
+function checkJungleEnd() {
+  // 对方无子
+  let white = 0, black = 0;
+  for (let r = 0; r < JUNGLE_ROWS; r++) {
+    for (let c = 0; c < JUNGLE_COLS; c++) {
+      if (jungleBoard[r][c] > 0) white++;
+      if (jungleBoard[r][c] < 0) black++;
+    }
+  }
+  if (white === 0 || black === 0) {
+    jungleOver = true;
+    const winner = white > 0 ? '白方' : '黑方';
+    setMsg('jungleMsg', `🎉 ${winner}获胜！`, 'win');
+    reportScore('jungle', 100);
+    renderJungle();
+    return;
+  }
+  // 对方无合法移动
+  let hasMove = false;
+  for (let r = 0; r < JUNGLE_ROWS && !hasMove; r++) {
+    for (let c = 0; c < JUNGLE_COLS; c++) {
+      const v = jungleBoard[r][c];
+      if (v && Math.sign(v) === (jungleTurn === 1 ? 1 : -1) && jungleMoves(jungleBoard, r, c).length) {
+        hasMove = true;
+        break;
+      }
+    }
+  }
+  if (!hasMove) {
+    jungleOver = true;
+    const winner = jungleTurn === 1 ? '黑方' : '白方';
+    setMsg('jungleMsg', `🎉 ${winner}获胜！（对方无棋可走）`, 'win');
+    reportScore('jungle', 100);
+    renderJungle();
   }
 }
 
