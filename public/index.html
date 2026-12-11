@@ -669,10 +669,12 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
     <div class="chips" style="margin-top:8px">
       <button class="chip" id="tdPauseBtn" onclick="toggleTDPause()">⏸️ 暂停</button>
       <button class="chip" id="tdAutoBtn" onclick="toggleTDAuto()">🤖 自动波次</button>
+      <button class="chip" onclick="toggleTDAch()">🏆 成就</button>
     </div>
+    <div id="tdAchPanel" style="display:none;margin-top:8px;text-align:left"></div>
     <button class="btn ghost" onclick="restartTD()">重新开始</button>
     <div id="tdMsg" class="msg"></div>
-    <div class="info" style="font-size:12px">选塔 → 点空地建造。点已有塔可升级/出售。棕色是敌人路线，别让敌人走到终点！</div>
+    <div class="info" style="font-size:12px">选塔 → 点空地建造。点已有塔可升级/出售。🦅 飞行敌人只有箭塔和激光塔能打！</div>
   </div>
 </section>
 
@@ -3392,6 +3394,66 @@ function buildTdPath3() {
 
 let tdMapId = 1;
 let tdBestWave = parseInt(localStorage.getItem('tdBestWave') || '0', 10) || 0;
+let tdKills = parseInt(localStorage.getItem('tdKills') || '0', 10) || 0;
+let tdAch = JSON.parse(localStorage.getItem('tdAch') || '{}');
+let tdMapsCleared = JSON.parse(localStorage.getItem('tdMapsCleared') || '{}');
+
+const TD_ACHIEVEMENTS = [
+  { id: 'wave5', name: '首战告捷', desc: '守住第 5 波', icon: '🥉' },
+  { id: 'wave20', name: '波次达人', desc: '守住第 20 波', icon: '🥈' },
+  { id: 'wave50', name: '钢铁防线', desc: '守住第 50 波', icon: '🥇' },
+  { id: 'kill100', name: '百杀', desc: '累计击杀 100 个敌人', icon: '💯' },
+  { id: 'kill1000', name: '千杀', desc: '累计击杀 1000 个敌人', icon: '⚔️' },
+  { id: 'maxlv', name: '满级塔', desc: '任意塔升到 Lv.100', icon: '🌟' },
+  { id: 'maps', name: '地图大师', desc: '三张地图各守住 10 波', icon: '🗺️' }
+];
+
+function saveTDAch() {
+  try {
+    localStorage.setItem('tdKills', String(tdKills));
+    localStorage.setItem('tdAch', JSON.stringify(tdAch));
+    localStorage.setItem('tdMapsCleared', JSON.stringify(tdMapsCleared));
+  } catch (e) {}
+}
+
+function unlockTDAch(id) {
+  if (tdAch[id]) return;
+  tdAch[id] = true;
+  saveTDAch();
+  const a = TD_ACHIEVEMENTS.find(x => x.id === id);
+  if (a) setMsg('tdMsg', `🏆 解锁成就：${a.icon} ${a.name}`, 'win');
+}
+
+function checkTDAchievements() {
+  if (tdWave >= 5) unlockTDAch('wave5');
+  if (tdWave >= 20) unlockTDAch('wave20');
+  if (tdWave >= 50) unlockTDAch('wave50');
+  if (tdKills >= 100) unlockTDAch('kill100');
+  if (tdKills >= 1000) unlockTDAch('kill1000');
+  if (tdWave >= 10) {
+    tdMapsCleared[tdMapId] = true;
+    if (tdMapsCleared[1] && tdMapsCleared[2] && tdMapsCleared[3]) unlockTDAch('maps');
+  }
+  saveTDAch();
+}
+
+function toggleTDAch() {
+  const panel = document.getElementById('tdAchPanel');
+  if (panel.style.display === 'block') { panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+  renderTDAch();
+}
+
+function renderTDAch() {
+  const panel = document.getElementById('tdAchPanel');
+  panel.innerHTML = TD_ACHIEVEMENTS.map(a => {
+    const got = !!tdAch[a.id];
+    return `<div style="display:flex;align-items:center;gap:8px;padding:8px;margin-bottom:6px;border-radius:10px;background:${got ? 'rgba(74,222,128,.12)' : 'rgba(255,255,255,.05)'};border:1px solid ${got ? '#4ade80' : 'rgba(255,255,255,.1)'}">
+      <span style="font-size:20px;${got ? '' : 'filter:grayscale(1);opacity:.4'}">${a.icon}</span>
+      <div><div style="font-weight:600;font-size:13px;${got ? 'color:#4ade80' : ''}">${a.name}</div><div style="font-size:11px;opacity:.6">${a.desc}</div></div>
+    </div>`;
+  }).join('');
+}
 
 function setTDMap(id, el) {
   tdMapId = id;
@@ -3521,7 +3583,8 @@ function makeTDEnemy(type, wave) {
   const base = {
     normal: { hp: 20, speed: 0.05, icon: '👾', reward: 10 },
     fast:   { hp: 12, speed: 0.09, icon: '🦇', reward: 12 },
-    tank:   { hp: 60, speed: 0.03, icon: '👹', reward: 20 }
+    tank:   { hp: 60, speed: 0.03, icon: '👹', reward: 20 },
+    flyer:  { hp: 15, speed: 0.07, icon: '🦅', reward: 18 }
   };
   const b = base[type];
   // 难度提升：血量随波次增长更快，奖励也同步提升
@@ -3547,8 +3610,9 @@ function nextWave() {
   const count = 5 + tdWave * 2;
   for (let i = 0; i < count; i++) {
     let type = 'normal';
-    if (tdWave >= 2 && i % 3 === 1) type = 'fast';
-    if (tdWave >= 4 && i % 4 === 3) type = 'tank';
+    if (tdWave >= 3 && i % 5 === 2) type = 'flyer';
+    else if (tdWave >= 4 && i % 4 === 3) type = 'tank';
+    else if (tdWave >= 2 && i % 3 === 1) type = 'fast';
     tdSpawnQueue.push(makeTDEnemy(type, tdWave));
   }
   // 每 5 波出现 Boss
@@ -3609,6 +3673,7 @@ function tdLoop() {
       e.hp -= (e.poisonDmg || 0) / 10;
       if (e.hp <= 0) {
         tdGold += e.reward;
+        tdKills++;
         tdEnemies.splice(i, 1);
         continue;
       }
@@ -3627,10 +3692,13 @@ function tdLoop() {
     if (t.flash > 0) t.flash--;
     if (t.cd > 0) continue;
     const def = TD_TOWERS[t.type];
+    // 只有箭塔和激光塔能打飞行敌人
+    const canHitAir = t.type === 'arrow' || t.type === 'laser';
 
     let target = null, targetIdx = -1;
     for (let i = 0; i < tdEnemies.length; i++) {
       const e = tdEnemies[i];
+      if (e.type === 'flyer' && !canHitAir) continue;
       const p = tdPath[Math.floor(e.pos)];
       if (!p) continue;
       const dist = Math.hypot(p.r - t.r, p.c - t.c);
@@ -3648,6 +3716,7 @@ function tdLoop() {
       const tp = tdPath[Math.floor(target.pos)];
       for (let i = tdEnemies.length - 1; i >= 0; i--) {
         const e = tdEnemies[i];
+        if (e.type === 'flyer' && !canHitAir) continue;
         const p = tdPath[Math.floor(e.pos)];
         if (!p) continue;
         if (Math.hypot(p.r - tp.r, p.c - tp.c) <= def.splash) {
@@ -3656,6 +3725,7 @@ function tdLoop() {
           if (def.poison) { e.poisonUntil = now + 3000; e.poisonDmg = t.damage * 0.5; }
           if (e.hp <= 0) {
             tdGold += e.reward;
+            tdKills++;
             tdEnemies.splice(i, 1);
           }
         }
@@ -3666,6 +3736,7 @@ function tdLoop() {
       if (def.poison) { target.poisonUntil = now + 3000; target.poisonDmg = t.damage * 0.5; }
       if (target.hp <= 0) {
         tdGold += target.reward;
+        tdKills++;
         tdEnemies.splice(targetIdx, 1);
       }
     }
@@ -3794,6 +3865,7 @@ function upgradeTDTower() {
   t.damage = tdTowerDamage(def, t.level);
   t.range = tdTowerRange(def, t.level);
   t.invested += cost;
+  if (t.level >= TD_MAX_LEVEL) unlockTDAch('maxlv');
   renderTD();
   showTDPanel(); // 保持面板显示，可连续升级
   saveTD();
@@ -3832,6 +3904,7 @@ function endTD() {
   }
   setMsg('tdMsg', `😵 基地被攻破了！坚持到第 ${tdWave} 波${extra}`, 'high');
   if (tdWave >= 3) reportScore('td', tdWave * 10);
+  checkTDAchievements();
   updateTDInfo();
 }
 
