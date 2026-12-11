@@ -3428,8 +3428,20 @@ function setTDDiff(diff, el) {
   document.getElementById('tdDiffNormal').classList.remove('active');
   document.getElementById('tdDiffHell').classList.remove('active');
   if (el) el.classList.add('active');
-  setMsg('tdMsg', diff === 'hell' ? '🔥 地狱模式：怪血×30、速度×1.2、奖励×5' : '😊 普通模式', '');
+
+  // 同存档立即生效：当前波还没出场的敌人、以及后续波次都按新难度重建
+  if (tdPlaying && tdWaveActive && tdSpawnQueue.length) {
+    tdSpawnQueue = tdSpawnQueue.map(e => {
+      if (e.type === 'boss') return makeTDBoss(tdWave);
+      return makeTDEnemy(e.type, tdWave);
+    });
+  }
+
+  setMsg('tdMsg', diff === 'hell'
+    ? '🔥 地狱模式已生效（未出场和后续敌人变强，已出场的不变）'
+    : '😊 普通模式已生效（后续敌人恢复）', '');
   saveTD();
+  renderTD();
 }
 let tdBestWave = parseInt(localStorage.getItem('tdBestWave') || '0', 10) || 0;
 let tdKills = parseInt(localStorage.getItem('tdKills') || '0', 10) || 0;
