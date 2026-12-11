@@ -619,6 +619,18 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 跳棋 -->
+<section id="checkersPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="checkersInfo">白方回合</div>
+    <div id="checkersBoard" style="display:grid;grid-template-columns:repeat(8,1fr);gap:1px;max-width:340px;margin:12px auto;aspect-ratio:1;background:#3b2f2f;padding:4px;border-radius:8px;user-select:none"></div>
+    <button class="btn ghost" onclick="initCheckers()">重新开始</button>
+    <div id="checkersMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">白先手。斜走一格，跳过对方棋子吃子，可连跳。走到对方底线升王（金边），王可后退。两人共用手机轮流点！</div>
+  </div>
+</section>
+
 <!-- 塔防 -->
 <section id="tdPage" class="screen">
   <button class="back" onclick="openGames()">← 返回大厅</button>
@@ -911,7 +923,8 @@ const GAMES = [
   { id: 'othello', icon: '⚫', name: '黑白棋', desc: '翻面吃子对战' },
   { id: 'shoot', icon: '🚀', name: '打飞机', desc: '击落敌机最高分' },
   { id: 'llk', icon: '🍎', name: '连连看', desc: '消除全部图案' },
-  { id: 'td', icon: '🏰', name: '塔防', desc: '造塔守家' }
+  { id: 'td', icon: '🏰', name: '塔防', desc: '造塔守家' },
+  { id: 'checkers', icon: '🔴', name: '跳棋', desc: '本地双人吃子' }
 ];
 function openGames() {
   renderGames();
@@ -980,6 +993,7 @@ function openGame(id) {
   if (id === 'shoot') initShoot();
   if (id === 'llk') initLlk();
   if (id === 'td') initTD();
+  if (id === 'checkers') initCheckers();
 }
 
 /* ================= 排行榜 ================= */
@@ -3805,6 +3819,192 @@ function endTD() {
   setMsg('tdMsg', `😵 基地被攻破了！坚持到第 ${tdWave} 波${extra}`, 'high');
   if (tdWave >= 3) reportScore('td', tdWave * 10);
   updateTDInfo();
+}
+
+/* ================= 跳棋 ================= */
+const CHECKERS_SIZE = 8;
+let checkersBoard = [];
+let checkersTurn = 1; // 1 白 2 黑
+let checkersSelected = null;
+let checkersOver = false;
+let checkersMustContinue = null;
+
+function initCheckers() {
+  checkersBoard = Array(CHECKERS_SIZE).fill(0).map(() => Array(CHECKERS_SIZE).fill(0));
+  // 黑方在上三行
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < CHECKERS_SIZE; c++) {
+      if ((r + c) % 2 === 1) checkersBoard[r][c] = 2;
+    }
+  }
+  // 白方在下三行
+  for (let r = 5; r < CHECKERS_SIZE; r++) {
+    for (let c = 0; c < CHECKERS_SIZE; c++) {
+      if ((r + c) % 2 === 1) checkersBoard[r][c] = 1;
+    }
+  }
+  checkersTurn = 1;
+  checkersSelected = null;
+  checkersOver = false;
+  checkersMustContinue = null;
+  renderCheckers();
+  setMsg('checkersMsg', '白方先走，点击棋子再点目标格', '');
+}
+
+function checkersIsKing(v) { return v === 3 || v === 4; }
+function checkersColor(v) {
+  if (v === 1 || v === 3) return 1;
+  if (v === 2 || v === 4) return 2;
+  return 0;
+}
+
+function checkersMoves(board, r, c) {
+  const v = board[r][c];
+  if (!v) return [];
+  const color = checkersColor(v);
+  const king = checkersIsKing(v);
+  const dirs = king
+    ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
+    : (color === 1 ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]]);
+  const moves = [];
+
+  // 普通移动
+  for (const [dr, dc] of dirs) {
+    const nr = r + dr, nc = c + dc;
+    if (nr >= 0 && nr < CHECKERS_SIZE && nc >= 0 && nc < CHECKERS_SIZE && !board[nr][nc]) {
+      moves.push({ r: nr, c: nc, jump: false });
+    }
+  }
+  // 吃子
+  for (const [dr, dc] of dirs) {
+    const mr = r + dr, mc = c + dc;
+    const nr = r + 2 * dr, nc = c + 2 * dc;
+    if (nr >= 0 && nr < CHECKERS_SIZE && nc >= 0 && nc < CHECKERS_SIZE) {
+      const mid = board[mr][mc];
+      if (mid && checkersColor(mid) !== color && !board[nr][nc]) {
+        moves.push({ r: nr, c: nc, jump: true, midR: mr, midC: mc });
+      }
+    }
+  }
+  return moves;
+}
+
+function renderCheckers() {
+  const board = document.getElementById('checkersBoard');
+  let html = '';
+  for (let r = 0; r < CHECKERS_SIZE; r++) {
+    for (let c = 0; c < CHECKERS_SIZE; c++) {
+      const dark = (r + c) % 2 === 1;
+      const v = checkersBoard[r][c];
+      const sel = checkersSelected && checkersSelected.r === r && checkersSelected.c === c;
+      let bg = dark ? '#5b4636' : '#d4a373';
+      if (sel) bg = '#facc15';
+      let content = '';
+      let extra = '';
+      if (v === 1) content = '⚪';
+      if (v === 2) content = '⚫';
+      if (v === 3) { content = '⚪'; extra = 'box-shadow:inset 0 0 0 3px #facc15;'; }
+      if (v === 4) { content = '⚫'; extra = 'box-shadow:inset 0 0 0 3px #facc15;'; }
+      html += `<div style="background:${bg};${extra}display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer" onclick="clickCheckers(${r},${c})">${content}</div>`;
+    }
+  }
+  board.innerHTML = html;
+  document.getElementById('checkersInfo').textContent = checkersOver ? '游戏结束' : (checkersTurn === 1 ? '白方回合' : '黑方回合');
+}
+
+function clickCheckers(r, c) {
+  if (checkersOver) return;
+  const v = checkersBoard[r][c];
+
+  // 连跳中只能继续移动同一棋子
+  if (checkersMustContinue) {
+    if (r !== checkersMustContinue.r || c !== checkersMustContinue.c) {
+      setMsg('checkersMsg', '必须继续连跳！', 'high');
+      return;
+    }
+    checkersSelected = { r, c };
+    renderCheckers();
+    return;
+  }
+
+  // 选自己的棋子
+  if (v && checkersColor(v) === checkersTurn) {
+    checkersSelected = { r, c };
+    renderCheckers();
+    return;
+  }
+
+  if (!checkersSelected) return;
+  const moves = checkersMoves(checkersBoard, checkersSelected.r, checkersSelected.c);
+  const move = moves.find(m => m.r === r && m.c === c);
+  if (!move) {
+    setMsg('checkersMsg', '不能走到那里', 'high');
+    return;
+  }
+
+  const fromR = checkersSelected.r, fromC = checkersSelected.c;
+  const piece = checkersBoard[fromR][fromC];
+  checkersBoard[fromR][fromC] = 0;
+  checkersBoard[r][c] = piece;
+  if (move.jump) checkersBoard[move.midR][move.midC] = 0;
+
+  // 升王
+  if (piece === 1 && r === 0) checkersBoard[r][c] = 3;
+  if (piece === 2 && r === CHECKERS_SIZE - 1) checkersBoard[r][c] = 4;
+
+  // 连跳检查
+  const nextJumps = checkersMoves(checkersBoard, r, c).filter(m => m.jump);
+  if (move.jump && nextJumps.length) {
+    checkersMustContinue = { r, c };
+    checkersSelected = { r, c };
+    renderCheckers();
+    setMsg('checkersMsg', '🔥 可以继续连跳！再点目标格', 'win');
+    return;
+  }
+
+  checkersMustContinue = null;
+  checkersSelected = null;
+  checkersTurn = 3 - checkersTurn;
+  renderCheckers();
+  checkCheckersEnd();
+  if (!checkersOver) setMsg('checkersMsg', checkersTurn === 1 ? '白方回合' : '黑方回合', '');
+}
+
+function checkCheckersEnd() {
+  let white = 0, black = 0;
+  for (let r = 0; r < CHECKERS_SIZE; r++) {
+    for (let c = 0; c < CHECKERS_SIZE; c++) {
+      const v = checkersBoard[r][c];
+      if (v === 1 || v === 3) white++;
+      if (v === 2 || v === 4) black++;
+    }
+  }
+  if (white === 0 || black === 0) {
+    checkersOver = true;
+    const winner = white > 0 ? '白方' : '黑方';
+    setMsg('checkersMsg', `🎉 ${winner}获胜！`, 'win');
+    reportScore('checkers', 100);
+    renderCheckers();
+    return;
+  }
+  // 当前方无合法移动
+  let hasMove = false;
+  for (let r = 0; r < CHECKERS_SIZE && !hasMove; r++) {
+    for (let c = 0; c < CHECKERS_SIZE; c++) {
+      const v = checkersBoard[r][c];
+      if (v && checkersColor(v) === checkersTurn && checkersMoves(checkersBoard, r, c).length) {
+        hasMove = true;
+        break;
+      }
+    }
+  }
+  if (!hasMove) {
+    checkersOver = true;
+    const winner = checkersTurn === 1 ? '黑方' : '白方';
+    setMsg('checkersMsg', `🎉 ${winner}获胜！（对方无棋可走）`, 'win');
+    reportScore('checkers', 100);
+    renderCheckers();
+  }
 }
 
 /* ================= 启动 ================= */
