@@ -643,6 +643,30 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 数字华容道 -->
+<section id="puzzlePage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="puzzleInfo">步数：0</div>
+    <div id="puzzleBoard" style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-width:320px;margin:12px auto;aspect-ratio:1;background:rgba(255,255,255,.05);padding:8px;border-radius:12px;user-select:none"></div>
+    <button class="btn ghost" onclick="initPuzzle()">重新开始</button>
+    <div id="puzzleMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">点空格旁边的数字滑动，按 1-15 顺序排好</div>
+  </div>
+</section>
+
+<!-- 军棋暗棋 -->
+<section id="junqiPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="jqInfo">红方回合</div>
+    <div id="jqBoard" style="display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(4,1fr);gap:3px;max-width:340px;margin:12px auto;aspect-ratio:2/1;background:rgba(255,255,255,.05);padding:6px;border-radius:10px;user-select:none"></div>
+    <button class="btn ghost" onclick="initJq()">重新开始</button>
+    <div id="jqMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">红先翻牌，翻开归你。点己方棋子再点相邻格移动/吃子。大吃小，炸弹同归于尽，工兵挖雷，吃军旗获胜。两人轮流点！</div>
+  </div>
+</section>
+
 <!-- 塔防 -->
 <section id="tdPage" class="screen">
   <button class="back" onclick="openGames()">← 返回大厅</button>
@@ -679,6 +703,8 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
       <button class="chip" id="tdPauseBtn" onclick="toggleTDPause()">⏸️ 暂停</button>
       <button class="chip" id="tdAutoBtn" onclick="toggleTDAuto()">🤖 自动波次</button>
       <button class="chip" onclick="toggleTDAch()">🏆 成就</button>
+      <button class="chip" onclick="buyTDLife()">❤️ 买命 200</button>
+      <button class="chip" onclick="clearTDEnemies()">💥 清屏 500</button>
     </div>
     <div id="tdAchPanel" style="display:none;margin-top:8px;text-align:left"></div>
     <button class="btn ghost" onclick="restartTD()">重新开始</button>
@@ -948,7 +974,9 @@ const GAMES = [
   { id: 'llk', icon: '🍎', name: '连连看', desc: '消除全部图案' },
   { id: 'td', icon: '🏰', name: '塔防', desc: '造塔守家' },
   { id: 'checkers', icon: '🔴', name: '跳棋', desc: '本地双人吃子' },
-  { id: 'jungle', icon: '🦁', name: '斗兽棋', desc: '大吃小斗兽' }
+  { id: 'jungle', icon: '🦁', name: '斗兽棋', desc: '大吃小斗兽' },
+  { id: 'puzzle', icon: '🧩', name: '数字华容道', desc: '滑动拼图' },
+  { id: 'junqi', icon: '🎖️', name: '军棋暗棋', desc: '翻牌大吃小' }
 ];
 function openGames() {
   renderGames();
@@ -1019,6 +1047,8 @@ function openGame(id) {
   if (id === 'td') initTD();
   if (id === 'checkers') initCheckers();
   if (id === 'jungle') initJungle();
+  if (id === 'puzzle') initPuzzle();
+  if (id === 'junqi') initJq();
 }
 
 /* ================= 排行榜 ================= */
@@ -3487,6 +3517,30 @@ function checkTDAchievements() {
   saveTDAch();
 }
 
+function buyTDLife() {
+  if (!tdPlaying) return;
+  if (tdGold < 200) { setMsg('tdMsg', '金币不足（需 200）', 'high'); return; }
+  if (tdLives >= 99) { setMsg('tdMsg', '生命已满 99', 'high'); return; }
+  tdGold -= 200;
+  tdLives++;
+  saveTD();
+  renderTD();
+  updateTDInfo();
+  setMsg('tdMsg', '❤️ 生命 +1', 'win');
+}
+
+function clearTDEnemies() {
+  if (!tdPlaying) return;
+  if (!tdEnemies.length) { setMsg('tdMsg', '场上没有敌人', ''); return; }
+  if (tdGold < 500) { setMsg('tdMsg', '金币不足（需 500）', 'high'); return; }
+  tdGold -= 500;
+  tdEnemies = [];
+  saveTD();
+  renderTD();
+  updateTDInfo();
+  setMsg('tdMsg', '💥 清屏成功！', 'win');
+}
+
 function toggleTDAch() {
   const panel = document.getElementById('tdAchPanel');
   if (panel.style.display === 'block') { panel.style.display = 'none'; return; }
@@ -4434,6 +4488,225 @@ function checkJungleEnd() {
     setMsg('jungleMsg', `🎉 ${winner}获胜！（对方无棋可走）`, 'win');
     reportScore('jungle', 100);
     renderJungle();
+  }
+}
+
+/* ================= 数字华容道 ================= */
+const PUZZLE_N = 4;
+let puzzleTiles = [];
+let puzzleMoves = 0;
+let puzzleOver = false;
+
+function initPuzzle() {
+  puzzleTiles = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,0];
+  // 从完成态随机滑动 200 次，保证可解
+  for (let k = 0; k < 200; k++) {
+    const empty = puzzleTiles.indexOf(0);
+    const r = Math.floor(empty / PUZZLE_N), c = empty % PUZZLE_N;
+    const opts = [];
+    if (r > 0) opts.push(empty - PUZZLE_N);
+    if (r < PUZZLE_N - 1) opts.push(empty + PUZZLE_N);
+    if (c > 0) opts.push(empty - 1);
+    if (c < PUZZLE_N - 1) opts.push(empty + 1);
+    const pick = opts[Math.floor(Math.random() * opts.length)];
+    [puzzleTiles[empty], puzzleTiles[pick]] = [puzzleTiles[pick], puzzleTiles[empty]];
+  }
+  puzzleMoves = 0;
+  puzzleOver = false;
+  renderPuzzle();
+  setMsg('puzzleMsg', '点空格旁边的数字滑动，按 1-15 顺序排好', '');
+}
+
+function renderPuzzle() {
+  const board = document.getElementById('puzzleBoard');
+  let html = '';
+  for (let i = 0; i < puzzleTiles.length; i++) {
+    const v = puzzleTiles[i];
+    const correct = v === i + 1;
+    let bg = v === 0 ? 'transparent' : (correct ? 'rgba(74,222,128,.35)' : 'rgba(99,102,241,.5)');
+    html += `<div style="background:${bg};display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;border-radius:8px;cursor:pointer;min-height:60px" onclick="clickPuzzle(${i})">${v || ''}</div>`;
+  }
+  board.innerHTML = html;
+  document.getElementById('puzzleInfo').textContent = `步数：${puzzleMoves}`;
+}
+
+function clickPuzzle(i) {
+  if (puzzleOver) return;
+  const empty = puzzleTiles.indexOf(0);
+  const r1 = Math.floor(i / PUZZLE_N), c1 = i % PUZZLE_N;
+  const r2 = Math.floor(empty / PUZZLE_N), c2 = empty % PUZZLE_N;
+  if ((Math.abs(r1 - r2) + Math.abs(c1 - c2)) !== 1) return;
+  [puzzleTiles[i], puzzleTiles[empty]] = [puzzleTiles[empty], puzzleTiles[i]];
+  puzzleMoves++;
+  renderPuzzle();
+  let win = true;
+  for (let k = 0; k < 15; k++) if (puzzleTiles[k] !== k + 1) win = false;
+  if (win) {
+    puzzleOver = true;
+    setMsg('puzzleMsg', `🎉 完成！用了 ${puzzleMoves} 步`, 'win');
+    reportScore('puzzle', Math.max(1, 500 - puzzleMoves));
+  }
+}
+
+/* ================= 军棋暗棋 ================= */
+const JQ_ROWS = 4, JQ_COLS = 8;
+const JQ_DEFS = [
+  { rank: 9, name: '司令' }, { rank: 8, name: '军长' }, { rank: 7, name: '师长' },
+  { rank: 6, name: '旅长' }, { rank: 5, name: '团长' }, { rank: 4, name: '营长' },
+  { rank: 3, name: '连长' }, { rank: 2, name: '排长' }, { rank: 1, name: '工兵' },
+  { rank: 0, name: '炸弹' }, { rank: -1, name: '地雷' }, { rank: -2, name: '军旗' }
+];
+let jqBoard = [];
+let jqTurn = 'r';
+let jqSelected = null;
+let jqOver = false;
+
+function initJq() {
+  let pieces = [];
+  JQ_DEFS.forEach(d => {
+    pieces.push({ rank: d.rank, name: d.name, owner: 'r', revealed: false });
+    pieces.push({ rank: d.rank, name: d.name, owner: 'b', revealed: false });
+  });
+  for (let i = pieces.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pieces[i], pieces[j]] = [pieces[j], pieces[i]];
+  }
+  jqBoard = Array(JQ_ROWS * JQ_COLS).fill(null);
+  const slots = [];
+  for (let i = 0; i < JQ_ROWS * JQ_COLS; i++) slots.push(i);
+  for (let i = slots.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  slots.slice(0, pieces.length).forEach((slot, idx) => { jqBoard[slot] = pieces[idx]; });
+  jqTurn = 'r';
+  jqSelected = null;
+  jqOver = false;
+  renderJq();
+  updateJqInfo();
+  setMsg('jqMsg', '红方先翻牌，翻开即归你', '');
+}
+
+function jqAdjacent(a, b) {
+  const ar = Math.floor(a / JQ_COLS), ac = a % JQ_COLS;
+  const br = Math.floor(b / JQ_COLS), bc = b % JQ_COLS;
+  return Math.abs(ar - br) + Math.abs(ac - bc) === 1;
+}
+
+function renderJq() {
+  const board = document.getElementById('jqBoard');
+  let html = '';
+  for (let i = 0; i < jqBoard.length; i++) {
+    const cell = jqBoard[i];
+    const sel = jqSelected === i;
+    let bg = 'rgba(255,255,255,.06)';
+    let content = '';
+    let color = '#e2e8f0';
+    if (cell) {
+      if (cell.revealed) {
+        bg = cell.owner === 'r' ? '#7f1d1d' : '#1e293b';
+        content = cell.name;
+        color = cell.owner === 'r' ? '#fca5a5' : '#93c5fd';
+      } else {
+        bg = 'rgba(99,102,241,.35)';
+        content = '?';
+        color = '#c7d2fe';
+      }
+    }
+    if (sel) bg = '#facc15';
+    html += `<div style="background:${bg};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:${color};cursor:pointer;border-radius:4px;min-height:40px" onclick="clickJq(${i})">${content}</div>`;
+  }
+  board.innerHTML = html;
+}
+
+function updateJqInfo() {
+  document.getElementById('jqInfo').textContent = jqOver ? '游戏结束' : (jqTurn === 'r' ? '红方回合' : '黑方回合');
+}
+
+function clickJq(idx) {
+  if (jqOver) return;
+  const cell = jqBoard[idx];
+
+  // 空格：移动
+  if (!cell) {
+    if (jqSelected !== null && jqAdjacent(jqSelected, idx)) {
+      const piece = jqBoard[jqSelected];
+      if (piece && piece.rank !== -1 && piece.rank !== -2) {
+        jqBoard[idx] = piece;
+        jqBoard[jqSelected] = null;
+        jqSelected = null;
+        jqTurn = jqTurn === 'r' ? 'b' : 'r';
+        renderJq();
+        updateJqInfo();
+      }
+    }
+    return;
+  }
+
+  // 未翻开：翻牌
+  if (!cell.revealed) {
+    cell.revealed = true;
+    cell.owner = jqTurn;
+    renderJq();
+    setMsg('jqMsg', `翻出 ${jqTurn === 'r' ? '红' : '黑'}方 ${cell.name}`, '');
+    jqTurn = jqTurn === 'r' ? 'b' : 'r';
+    updateJqInfo();
+    return;
+  }
+
+  // 己方棋子：选中
+  if (cell.owner === jqTurn) {
+    jqSelected = idx;
+    renderJq();
+    return;
+  }
+
+  // 敌方棋子：攻击
+  if (jqSelected !== null && jqAdjacent(jqSelected, idx)) {
+    attackJq(jqSelected, idx);
+  }
+}
+
+function attackJq(from, to) {
+  const attacker = jqBoard[from];
+  const defender = jqBoard[to];
+  if (!attacker || !defender) return;
+
+  let result;
+  if (attacker.rank === 0 || defender.rank === 0) {
+    result = 'both'; // 炸弹同归于尽
+  } else if (defender.rank === -1) {
+    result = attacker.rank === 1 ? 'attacker' : 'both'; // 工兵挖雷，其他同归于尽
+  } else if (defender.rank === -2) {
+    result = 'attacker'; // 军旗被吃
+  } else if (attacker.rank > defender.rank) {
+    result = 'attacker';
+  } else if (attacker.rank < defender.rank) {
+    result = 'defender';
+  } else {
+    result = 'both';
+  }
+
+  if (result === 'attacker') {
+    jqBoard[to] = attacker;
+    jqBoard[from] = null;
+  } else if (result === 'defender') {
+    jqBoard[from] = null;
+  } else {
+    jqBoard[from] = null;
+    jqBoard[to] = null;
+  }
+  jqSelected = null;
+  jqTurn = jqTurn === 'r' ? 'b' : 'r';
+  renderJq();
+  updateJqInfo();
+
+  if (defender.rank === -2 && result === 'attacker') {
+    jqOver = true;
+    const winner = attacker.owner === 'r' ? '红方' : '黑方';
+    setMsg('jqMsg', `🎉 ${winner}吃掉军旗获胜！`, 'win');
+    reportScore('junqi', 100);
+    updateJqInfo();
   }
 }
 
