@@ -260,6 +260,7 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
     <button class="back" onclick="show('profilePage')">← 返回主页</button>
     <div class="card">
       <div class="card-title">🎮 游戏大厅</div>
+      <input id="gameSearch" type="text" placeholder="🔍 搜索游戏名字……" style="font-size:14px;padding:10px 12px;text-align:left" oninput="renderGames()">
       <div id="gameList"></div>
     </div>
   </section>
@@ -984,11 +985,13 @@ function openGames() {
 }
 
 function renderGames() {
-  // 读取最近玩过的 3 个游戏
+  // 读取最近玩过的 3 个游戏，并支持搜索
+  const query = (document.getElementById('gameSearch').value || '').trim().toLowerCase();
+  const filtered = GAMES.filter(g => (g.name + ' ' + g.desc).toLowerCase().includes(query));
   const recent = JSON.parse(localStorage.getItem('recentGames') || '[]');
-  const recentGames = recent.map(id => GAMES.find(g => g.id === id)).filter(Boolean);
+  const recentGames = recent.map(id => filtered.find(g => g.id === id)).filter(Boolean);
   const recentIds = recentGames.map(g => g.id);
-  const otherGames = GAMES.filter(g => !recentIds.includes(g.id));
+  const otherGames = filtered.filter(g => !recentIds.includes(g.id));
 
   const itemHtml = (g) => {
     const best = scores[g.id];
