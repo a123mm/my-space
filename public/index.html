@@ -752,6 +752,64 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 颜色反应 -->
+<section id="colorsnapPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="csInfo">得分：0　❤️ 3</div>
+    <div class="info" id="csRule">文字颜色 = 按钮颜色时点「对」，不同点「错」</div>
+    <div class="big" id="csShow">加载…</div>
+    <div class="chips">
+      <button class="btn green" style="width:45%;display:inline-block" onclick="csAnswer(true)">✓ 对</button>
+      <button class="btn red" style="width:45%;display:inline-block" onclick="csAnswer(false)">✗ 错</button>
+    </div>
+    <div id="csMsg" class="msg"></div>
+  </div>
+</section>
+
+<!-- 叠塔 -->
+<section id="towerPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="twInfo">层高：0</div>
+    <div style="display:flex;justify-content:center;align-items:end;height:200px;margin:10px 0">
+      <div id="twStack" style="width:120px;background:#6366f1;border-radius:4px"></div>
+    </div>
+    <div id="twBar" style="position:relative;height:24px;background:rgba(255,255,255,.1);border-radius:4px;max-width:200px;margin:0 auto;overflow:hidden">
+      <div id="twMoving" style="position:absolute;top:0;left:0;width:60px;height:24px;background:#facc15"></div>
+    </div>
+    <button class="btn green" style="margin-top:10px" onclick="dropTower()">放下！</button>
+    <button class="btn ghost" onclick="initTower()">重新开始</button>
+    <div id="twMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">黄色块左右移动，点「放下」对齐下层，偏了会变窄</div>
+  </div>
+</section>
+
+<!-- 速算挑战 -->
+<section id="mathrushPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="mrInfo">时间：60　得分：0</div>
+    <div id="mrQ" class="msg" style="font-size:30px"></div>
+    <input id="mrInput" type="number" inputmode="numeric" placeholder="答案">
+    <button class="btn" onclick="checkMathRush()">提交</button>
+    <div id="mrMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">60 秒内答对越多越好，答错不扣分</div>
+  </div>
+</section>
+
+<!-- 打字练习 -->
+<section id="typingPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="tpInfo">正确：0　错误：0</div>
+    <div class="big" id="tpShow">--</div>
+    <input id="tpInput" type="text" placeholder="输入上方单词" autocomplete="off" style="font-size:16px;text-transform:lowercase">
+    <div id="tpMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">自动检测输入，打对换下一个</div>
+  </div>
+</section>
+
 <!-- 塔防 -->
 <section id="tdPage" class="screen">
   <button class="back" onclick="openGames()">← 返回大厅</button>
@@ -1067,7 +1125,11 @@ const GAMES = [
   { id: 'rhythm', icon: '🎵', name: '节奏点击', desc: '卡准节拍得分' },
   { id: 'memorynum', icon: '🔢', name: '记忆数字', desc: '记住消失的数字' },
   { id: 'matchshape', icon: '🔷', name: '图形消除', desc: '找相同图形配对' },
-  { id: 'online', icon: '🌐', name: '联机五子棋', desc: '网络对战' }
+  { id: 'online', icon: '🌐', name: '联机五子棋', desc: '网络对战' },
+  { id: 'colorsnap', icon: '🎨', name: '颜色反应', desc: '颜色相同点它' },
+  { id: 'tower', icon: '🏗️', name: '叠塔', desc: '看你能叠多高' },
+  { id: 'mathrush', icon: '⏱️', name: '速算挑战', desc: '60秒算多少题' },
+  { id: 'typing', icon: '⌨️', name: '打字练习', desc: '打单词测手速' }
 ];
 function openGames() {
   renderGames();
@@ -1148,6 +1210,10 @@ function openGame(id) {
   if (id === 'memorynum') initMemoryNum();
   if (id === 'matchshape') initMatchShape();
   if (id === 'online') initOnline();
+  if (id === 'colorsnap') initColorSnap();
+  if (id === 'tower') initTower();
+  if (id === 'mathrush') initMathRush();
+  if (id === 'typing') initTyping();
 }
 
 /* ================= 排行榜 ================= */
@@ -5187,6 +5253,190 @@ function pollOnline() {
     }
   }).catch(() => {});
 }
+
+/* ================= 颜色反应 ================= */
+const CS_COLORS = [['红','#f87171'],['蓝','#60a5fa'],['绿','#4ade80'],['黄','#facc15'],['紫','#a855f7']];
+let csState = null, csScore = 0, csLives = 3, csTimer = null;
+
+function initColorSnap() {
+  clearInterval(csTimer);
+  csScore = 0; csLives = 3;
+  document.getElementById('csInfo').textContent = '得分：0　❤️ 3';
+  csTimer = setInterval(nextColorSnap, 1800);
+  nextColorSnap();
+}
+
+function nextColorSnap() {
+  if (csLives <= 0) {
+    clearInterval(csTimer);
+    document.getElementById('csShow').textContent = 'END';
+    setMsg('csMsg', `结束！得分 ${csScore}`, 'high');
+    reportScore('colorsnap', csScore);
+    return;
+  }
+  const [name, hex] = CS_COLORS[Math.floor(Math.random() * CS_COLORS.length)];
+  // 一半概率匹配
+  const match = Math.random() < 0.5;
+  let shownName = name, shownColor = hex;
+  if (!match) {
+    let other;
+    do { other = CS_COLORS[Math.floor(Math.random() * CS_COLORS.length)]; } while (other[0] === name);
+    shownColor = other[1];
+  }
+  csState = { match: match && shownName === name };
+  const el = document.getElementById('csShow');
+  el.textContent = shownName;
+  el.style.color = shownColor;
+}
+
+function csAnswer(saidMatch) {
+  if (!csState) return;
+  if (saidMatch === csState.match) {
+    csScore += 10;
+  } else {
+    csLives--;
+  }
+  document.getElementById('csInfo').textContent = `得分：${csScore}　❤️ ${'❤️'.repeat(Math.max(0,csLives))}`;
+  csState = null;
+  nextColorSnap();
+}
+
+/* ================= 叠塔 ================= */
+let twHeight = 0, twDir = 1, twPos = 0, twWidth = 60, twPlaying = false, twTimer = null;
+const TW_MAX = 200;
+
+function initTower() {
+  clearInterval(twTimer);
+  twHeight = 0; twDir = 1; twPos = 0; twWidth = 60; twPlaying = true;
+  document.getElementById('twMsg').textContent = '';
+  twTimer = setInterval(moveTowerBar, 40);
+  renderTower();
+}
+
+function moveTowerBar() {
+  twPos += twDir * 4;
+  const max = TW_MAX - twWidth;
+  if (twPos >= max) { twPos = max; twDir = -1; }
+  if (twPos <= 0) { twPos = 0; twDir = 1; }
+  const m = document.getElementById('twMoving');
+  if (m) m.style.left = twPos + 'px';
+}
+
+function dropTower() {
+  if (!twPlaying) return;
+  // 塔总宽 120，条宽 200，居中偏移 40
+  const stackLeft = 40, stackRight = 160;
+  const barLeft = twPos, barRight = twPos + twWidth;
+  const overlap = Math.min(barRight, stackRight) - Math.max(barLeft, stackLeft);
+  if (overlap <= 4) {
+    twPlaying = false;
+    clearInterval(twTimer);
+    setMsg('twMsg', `😵 倒了！叠了 ${twHeight} 层`, 'high');
+    reportScore('tower', twHeight);
+    return;
+  }
+  twHeight++;
+  // 缩减宽度
+  twWidth = Math.max(10, twWidth - Math.abs(overlap - twWidth) * 0.5);
+  renderTower();
+  document.getElementById('twInfo').textContent = `层高：${twHeight}`;
+  if (twHeight >= 30) {
+    twPlaying = false;
+    clearInterval(twTimer);
+    setMsg('twMsg', `🏆 30 层通关！`, 'win');
+    reportScore('tower', twHeight + 500);
+  }
+}
+
+function renderTower() {
+  const stack = document.getElementById('twStack');
+  stack.style.height = Math.min(twHeight * 6, 180) + 'px';
+  const bar = document.getElementById('twMoving');
+  if (bar) bar.style.width = twWidth + 'px';
+}
+
+/* ================= 速算挑战 ================= */
+let mrTimer = null, mrTime = 60, mrScore = 0, mrAnswer = 0;
+
+function initMathRush() {
+  clearInterval(mrTimer);
+  mrTime = 60; mrScore = 0;
+  document.getElementById('mrInfo').textContent = '时间：60　得分：0';
+  nextMathRush();
+  mrTimer = setInterval(() => {
+    mrTime--;
+    document.getElementById('mrInfo').textContent = `时间：${mrTime}　得分：${mrScore}`;
+    if (mrTime <= 0) {
+      clearInterval(mrTimer);
+      document.getElementById('mrQ').textContent = 'END';
+      setMsg('mrMsg', `⏰ 时间到！答对得 ${mrScore} 分`, 'win');
+      reportScore('mathrush', mrScore);
+    }
+  }, 1000);
+}
+
+function nextMathRush() {
+  const a = Math.floor(Math.random() * 50) + 10;
+  const b = Math.floor(Math.random() * 40) + 5;
+  const ops = ['+', '-', '×'];
+  const op = ops[Math.floor(Math.random() * 3)];
+  mrAnswer = op === '+' ? a + b : (op === '-' ? a - b : a * b);
+  document.getElementById('mrQ').textContent = `${a} ${op} ${b} = ?`;
+  document.getElementById('mrInput').value = '';
+  document.getElementById('mrInput').focus();
+}
+
+function checkMathRush() {
+  if (mrTime <= 0) return;
+  const v = parseInt(document.getElementById('mrInput').value);
+  if (v === mrAnswer) {
+    mrScore += 10;
+    setMsg('mrMsg', '', '');
+  } else {
+    setMsg('mrMsg', `❌ 答案 ${mrAnswer}`, 'high');
+  }
+  nextMathRush();
+}
+
+/* ================= 打字练习 ================= */
+const TP_WORDS = ['game','code','star','fire','moon','tree','fish','bird','cloud','water','happy','smart','quick','light','music','magic','hyper','pixel','robot','zebra'];
+let tpWord = '', tpRight = 0, tpWrong = 0;
+
+function initTyping() {
+  tpRight = 0; tpWrong = 0;
+  nextTyping();
+}
+
+function nextTyping() {
+  tpWord = TP_WORDS[Math.floor(Math.random() * TP_WORDS.length)];
+  document.getElementById('tpShow').textContent = tpWord;
+  const inp = document.getElementById('tpInput');
+  inp.value = '';
+  inp.focus();
+  document.getElementById('tpInfo').textContent = `正确：${tpRight}　错误：${tpWrong}`;
+}
+
+document.addEventListener('input', e => {
+  if (e.target.id !== 'tpInput') return;
+  const v = e.target.value.trim().toLowerCase();
+  if (!v) return;
+  if (!tpWord.startsWith(v)) {
+    if (v.length >= tpWord.length) {
+      tpWrong++;
+      document.getElementById('tpMsg').textContent = '❌ 拼错了', document.getElementById('tpMsg').className = 'msg high';
+      nextTyping();
+    }
+    return;
+  }
+  if (v === tpWord) {
+    tpRight++;
+    document.getElementById('tpMsg').textContent = '✅ +10';
+    document.getElementById('tpMsg').className = 'msg win';
+    reportScore('typing', tpRight * 10);
+    nextTyping();
+  }
+});
+
 
 /* ================= 启动 ================= */
 
