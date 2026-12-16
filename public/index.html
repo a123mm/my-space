@@ -694,6 +694,43 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 节奏点击 -->
+<section id="rhythmPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="rhythmInfo">得分：0　连击：0</div>
+    <div class="big" id="rhythmCircle" style="cursor:pointer" onclick="clickRhythmCircle()">🎯</div>
+    <div id="rhythmHint" style="min-height:24px;font-size:14px;opacity:.8">点击「开始」，圆圈变色瞬间点它</div>
+    <button class="btn green" onclick="startRhythm()">开始</button>
+    <button class="btn ghost" onclick="initRhythm()">重新开始</button>
+    <div id="rhythmMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">变色后 800ms 内点击=完美，越快分越高</div>
+  </div>
+</section>
+
+<!-- 记忆数字 -->
+<section id="memorynumPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="mnInfo">关卡 1</div>
+    <div class="big" id="mnShow">?</div>
+    <input id="mnInput" type="number" inputmode="numeric" placeholder="输入你记住的数字" style="font-size:16px">
+    <button class="btn" onclick="checkMemoryNum()">确认</button>
+    <div id="mnMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">数字显示 3 秒后消失，凭记忆输入。答对关卡+1、数字变长</div>
+  </div>
+</section>
+
+<!-- 图形消除 -->
+<section id="matchshapePage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="msInfo">找出唯一不同的图形</div>
+    <div id="msBoard" style="display:grid;gap:6px;max-width:320px;margin:12px auto"></div>
+    <div class="info">⏱ <span id="msTime">0</span> 秒　🏆 <span id="msBest">0</span></div>
+  </div>
+</section>
+
 <!-- 塔防 -->
 <section id="tdPage" class="screen">
   <button class="back" onclick="openGames()">← 返回大厅</button>
@@ -1005,7 +1042,10 @@ const GAMES = [
   { id: 'puzzle', icon: '🧩', name: '数字华容道', desc: '滑动拼图' },
   { id: 'junqi', icon: '🎖️', name: '军棋暗棋', desc: '翻牌大吃小' },
   { id: 'balloon', icon: '🎈', name: '打气球', desc: '限时点破气球' },
-  { id: 'fishing', icon: '🎣', name: '钓鱼', desc: '随机钓到稀有鱼' }
+  { id: 'fishing', icon: '🎣', name: '钓鱼', desc: '随机钓到稀有鱼' },
+  { id: 'rhythm', icon: '🎵', name: '节奏点击', desc: '卡准节拍得分' },
+  { id: 'memorynum', icon: '🔢', name: '记忆数字', desc: '记住消失的数字' },
+  { id: 'matchshape', icon: '🔷', name: '图形消除', desc: '找相同图形配对' }
 ];
 function openGames() {
   renderGames();
@@ -1082,6 +1122,9 @@ function openGame(id) {
   if (id === 'junqi') initJq();
   if (id === 'balloon') initBalloon();
   if (id === 'fishing') initFishing();
+  if (id === 'rhythm') initRhythm();
+  if (id === 'memorynum') initMemoryNum();
+  if (id === 'matchshape') initMatchShape();
 }
 
 /* ================= 排行榜 ================= */
@@ -4884,6 +4927,148 @@ document.getElementById('fishingShow').onclick = () => {
   reportScore('fishing', total);
 };
 
+
+/* ================= 节奏点击 ================= */
+let rhythmState = 'idle';
+let rhythmScore = 0, rhythmCombo = 0, rhythmChangedAt = 0;
+let rhythmTimeout = null;
+
+function initRhythm() {
+  clearTimeout(rhythmTimeout);
+  rhythmState = 'idle';
+  rhythmScore = 0; rhythmCombo = 0;
+  document.getElementById('rhythmCircle').textContent = '🎯';
+  document.getElementById('rhythmCircle').style.filter = '';
+  document.getElementById('rhythmInfo').textContent = '得分：0　连击：0';
+  document.getElementById('rhythmHint').textContent = '点击「开始」，圆圈变色瞬间点它';
+  setMsg('rhythmMsg', '', '');
+}
+
+function startRhythm() {
+  if (rhythmState === 'waiting') return;
+  rhythmState = 'waiting';
+  document.getElementById('rhythmHint').textContent = '等待变色……别抢跑！';
+  rhythmTimeout = setTimeout(() => {
+    rhythmChangedAt = Date.now();
+    rhythmState = 'go';
+    const c = document.getElementById('rhythmCircle');
+    c.textContent = '🔥';
+    c.style.filter = 'drop-shadow(0 0 10px #4ade80)';
+  }, 1000 + Math.random() * 2500);
+}
+
+function clickRhythmCircle() {
+  if (rhythmState === 'waiting') {
+    clearTimeout(rhythmTimeout);
+    rhythmState = 'idle';
+    rhythmCombo = 0;
+    document.getElementById('rhythmHint').textContent = '😅 抢跑了！重来';
+    initRhythm();
+    return;
+  }
+  if (rhythmState !== 'go') return;
+  const react = Date.now() - rhythmChangedAt;
+  let pts, label;
+  if (react <= 250) { pts = 100; label = '⚡ 神速！'; }
+  else if (react <= 500) { pts = 60; label = '👍 很快！'; }
+  else if (react <= 800) { pts = 30; label = '🙂 还行'; }
+  else { pts = 10; label = '🐢 太慢'; }
+  rhythmCombo++;
+  rhythmScore += pts + rhythmCombo * 5;
+  document.getElementById('rhythmInfo').textContent = `得分：${rhythmScore}　连击：${rhythmCombo}`;
+  document.getElementById('rhythmHint').textContent = `${label} ${react}ms　+${pts + (rhythmCombo - 1) * 5}`;
+  document.getElementById('rhythmCircle').textContent = '🎯';
+  document.getElementById('rhythmCircle').style.filter = '';
+  rhythmState = 'idle';
+  reportScore('rhythm', rhythmScore);
+  startRhythm();
+}
+
+/* ================= 记忆数字 ================= */
+let mnLevel = 1;
+let mnAnswer = '';
+let mnShowing = false;
+
+function initMemoryNum() {
+  mnLevel = 1;
+  nextMemoryNum();
+}
+
+function nextMemoryNum() {
+  mnAnswer = '';
+  const len = mnLevel + 2; // 3位起步
+  for (let i = 0; i < len; i++) mnAnswer += Math.floor(Math.random() * 10);
+  mnShowing = true;
+  document.getElementById('mnInfo').textContent = `关卡 ${mnLevel}　${len} 位数字`;
+  document.getElementById('mnShow').textContent = mnAnswer;
+  document.getElementById('mnInput').value = '';
+  document.getElementById('mnInput').style.display = 'none';
+  setMsg('mnMsg', `记住它！${3} 秒后消失`, '');
+  setTimeout(() => {
+    if (!mnShowing) return;
+    mnShowing = false;
+    document.getElementById('mnShow').textContent = '❓';
+    document.getElementById('mnInput').style.display = 'block';
+    document.getElementById('mnInput').focus();
+    setMsg('mnMsg', '输入你记住的数字', '');
+  }, 3000);
+}
+
+function checkMemoryNum() {
+  if (mnShowing) return;
+  const v = document.getElementById('mnInput').value.trim();
+  if (!v) return;
+  if (v === mnAnswer) {
+    mnLevel++;
+    setMsg('mnMsg', `✅ 正确！进入第 ${mnLevel} 关`, 'win');
+    reportScore('memorynum', mnLevel * 10);
+    setTimeout(nextMemoryNum, 1000);
+  } else {
+    setMsg('mnMsg', `❌ 错了，答案是 ${mnAnswer}。回到第 1 关`, 'high');
+    setTimeout(() => { mnLevel = 1; nextMemoryNum(); }, 1500);
+  }
+}
+
+/* ================= 图形消除 ================= */
+const MS_SHAPES = ['🔺','🟦','⭐','❤️','⬢','🌙'];
+let msRound = 0, msBest = parseInt(localStorage.getItem('msBest') || '0', 10) || 0, msTimer = null;
+
+function initMatchShape() {
+  msRound = 0;
+  document.getElementById('msBest').textContent = msBest;
+  nextMatchShape();
+  clearInterval(msTimer);
+  msTimer = setInterval(() => {
+    const t = document.getElementById('msTime');
+    if (t) t.textContent = (parseFloat(t.textContent) + 0.1).toFixed(1);
+  }, 100);
+}
+
+function nextMatchShape() {
+  msRound++;
+  const size = Math.min(3 + Math.floor(msRound / 2), 6); // 网格变大
+  const board = document.getElementById('msBoard');
+  board.style.gridTemplateColumns = `repeat(${size},1fr)`;
+  const total = size * size;
+  const oddIdx = Math.floor(Math.random() * total);
+  const base = MS_SHAPES[Math.floor(Math.random() * MS_SHAPES.length)];
+  // 稍有不同的目标图形
+  const odd = base === '🔺' ? '🔻' : (base === '🟦' ? '🟪' : (base === '⭐' ? '🌟' : (base === '❤️' ? '💛' : (base === '⬢' ? '⬡' : '☀️'))));
+  let html = '';
+  for (let i = 0; i < total; i++) {
+    html += `<div style="display:flex;align-items:center;justify-content:center;font-size:26px;cursor:pointer;background:rgba(255,255,255,.05);border-radius:8px;min-height:44px" onclick="clickMatchShape(${i === oddIdx},${i})">${i === oddIdx ? odd : base}</div>`;
+  }
+  board.innerHTML = html;
+  document.getElementById('msInfo').textContent = `第 ${msRound} 关　找出唯一不同的图形`;
+}
+
+function clickMatchShape(isOdd) {
+  if (isOdd) {
+    nextMatchShape();
+  } else {
+    setMsg('msMsg', '❌ 点错了', 'high');
+  }
+}
 
 /* ================= 启动 ================= */
 (async function init() {
