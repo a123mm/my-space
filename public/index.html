@@ -858,6 +858,68 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 幸运七 -->
+<section id="lucky7Page" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="l7Info">筹码：100　连胜：0</div>
+    <div class="big" id="l7Show">🎲</div>
+    <div class="chips">
+      <button class="chip" onclick="betLucky7('small')">小于7</button>
+      <button class="chip" onclick="betLucky7('seven')">=7</button>
+      <button class="chip" onclick="betLucky7('big')">大于7</button>
+    </div>
+    <div class="info">赔率：小/大 ×2，正好7 ×5</div>
+    <button class="btn ghost" onclick="initLucky7()">重置筹码</button>
+    <div id="l7Msg" class="msg"></div>
+  </div>
+</section>
+
+<!-- 跳一跳 -->
+<section id="skipPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="skipInfo">分数：0</div>
+    <div style="position:relative;height:150px;background:rgba(255,255,255,.05);border-radius:12px;max-width:340px;margin:12px auto;overflow:hidden">
+      <div id="skipHero" style="position:absolute;bottom:40px;left:20px;font-size:26px">🧍</div>
+      <div id="skipPlatform" style="position:absolute;bottom:20px;left:120px;width:70px;height:14px;background:#16a34a;border-radius:7px"></div>
+      <div style="position:absolute;bottom:20px;left:20px;width:70px;height:14px;background:#6366f1;border-radius:7px"></div>
+    </div>
+    <button class="btn green" id="skipBtn" onclick="skipCharge()">按住蓄力</button>
+    <div id="skipMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">按住按钮蓄力，松开起跳，落到绿台上</div>
+  </div>
+</section>
+
+<!-- 笨鸟先飞 -->
+<section id="flappyPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="flappyInfo">得分：0　最高：0</div>
+    <canvas id="flappyCanvas" width="320" height="420" style="touch-action:none"></canvas>
+    <button class="btn" onclick="initFlappy()">重新开始</button>
+    <div id="flappyMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">点击屏幕让小鸟跳一下，穿过管道</div>
+  </div>
+</section>
+
+<!-- 迷宫寻宝 -->
+<section id="mazePage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="mazeInfo">用方向键走到 🚪</div>
+    <div id="mazeBoard" style="display:grid;gap:1px;max-width:300px;margin:12px auto;background:#111827;padding:4px;border-radius:8px;user-select:none"></div>
+    <div class="dpad">
+      <div></div><button onclick="mazeKey('ArrowUp')">↑</button><div></div>
+      <button onclick="mazeKey('ArrowLeft')">←</button>
+      <button onclick="mazeKey('ArrowDown')">↓</button>
+      <button onclick="mazeKey('ArrowRight')">→</button>
+    </div>
+    <button class="btn ghost" onclick="initMaze()">新迷宫</button>
+    <div id="mazeMsg" class="msg"></div>
+  </div>
+</section>
+
 <!-- 塔防 -->
 <section id="tdPage" class="screen">
   <button class="back" onclick="openGames()">← 返回大厅</button>
@@ -1181,7 +1243,11 @@ const GAMES = [
   { id: 'muyu', icon: '🪵', name: '电子木鱼', desc: '功德+1' },
   { id: 'password', icon: '🔐', name: '猜密码', desc: '推理4位密码' },
   { id: 'flashpair', icon: '⚡', name: '闪电配对', desc: '限时记住位置' },
-  { id: 'mem6', icon: '🃏', name: '翻牌专家', desc: '6x6更高难度' }
+  { id: 'mem6', icon: '🃏', name: '翻牌专家', desc: '6x6更高难度' },
+  { id: 'lucky7', icon: '🎰', name: '幸运七', desc: '赌大小猜点数' },
+  { id: 'skip', icon: '🪢', name: '跳一跳', desc: '蓄力跳方块' },
+  { id: 'flappy', icon: '🐤', name: '笨鸟先飞', desc: '穿过管道' },
+  { id: 'maze', icon: '🌀', name: '迷宫寻宝', desc: '随机迷宫找出口' }
 ];
 function openGames() {
   renderGames();
@@ -1270,6 +1336,10 @@ function openGame(id) {
   if (id === 'password') initPassword();
   if (id === 'flashpair') initFlashPair();
   if (id === 'mem6') initMem6();
+  if (id === 'lucky7') initLucky7();
+  if (id === 'skip') initSkip();
+  if (id === 'flappy') initFlappy();
+  if (id === 'maze') initMaze();
 }
 
 /* ================= 排行榜 ================= */
@@ -5690,6 +5760,240 @@ function flipMem6(i) {
   }
 }
 
+
+/* ================= 幸运七 ================= */
+let l7Chips = parseInt(localStorage.getItem('l7Chips') || '100', 10) || 100;
+let l7Streak = 0;
+
+function initLucky7() {
+  l7Chips = 100; l7Streak = 0;
+  localStorage.setItem('l7Chips', '100');
+  document.getElementById('l7Info').textContent = '筹码：100　连胜：0';
+  document.getElementById('l7Show').textContent = '🎲';
+  setMsg('l7Msg', '', '');
+}
+
+function betLucky7(choice) {
+  if (l7Chips < 10) { setMsg('l7Msg', '筹码不足，重置吧', 'high'); return; }
+  l7Chips -= 10;
+  const dice = Math.floor(Math.random() * 11) + 2; // 2~12
+  document.getElementById('l7Show').textContent = '🎲 ' + dice;
+  let win = false, mult = 0;
+  if (choice === 'seven' && dice === 7) { win = true; mult = 5; }
+  else if (choice === 'small' && dice < 7) { win = true; mult = 2; }
+  else if (choice === 'big' && dice > 7) { win = true; mult = 2; }
+  if (win) {
+    l7Chips += 10 * mult;
+    l7Streak++;
+    setMsg('l7Msg', `🎉 骰出 ${dice}，+${10 * mult} 筹码`, 'win');
+  } else {
+    l7Streak = 0;
+    setMsg('l7Msg', `😵 骰出 ${dice}，-10 筹码`, 'high');
+  }
+  document.getElementById('l7Info').textContent = `筹码：${l7Chips}　连胜：${l7Streak}`;
+  localStorage.setItem('l7Chips', String(l7Chips));
+  reportScore('lucky7', l7Chips);
+}
+
+/* ================= 跳一跳 ================= */
+let skipPower = 0, skipCharging = false, skipChargeInt = null;
+let skipScore = 0, skipPlatformLeft = 120;
+
+function initSkip() {
+  skipScore = 0;
+  skipPower = 0; skipCharging = false;
+  skipPlatformLeft = 120;
+  document.getElementById('skipHero').style.left = '20px';
+  document.getElementById('skipPlatform').style.left = skipPlatformLeft + 'px';
+  document.getElementById('skipInfo').textContent = '分数：0';
+  document.getElementById('skipBtn').textContent = '按住蓄力';
+  setMsg('skipMsg', '', '');
+}
+
+function skipCharge() {
+  const btn = document.getElementById('skipBtn');
+  if (!skipCharging) {
+    skipCharging = true;
+    skipPower = 0;
+    skipChargeInt = setInterval(() => { skipPower += 3; btn.textContent = '蓄力 ' + skipPower; }, 30);
+  } else {
+    // 松开：起跳
+    clearInterval(skipChargeInt);
+    skipCharging = false;
+    btn.textContent = '按住蓄力';
+    const jump = 20 + skipPower * 0.9;
+    const heroLeft = 20 + jump;
+    document.getElementById('skipHero').style.left = heroLeft + 'px';
+    // 判断落点
+    const pl = skipPlatformLeft, pr = skipPlatformLeft + 70;
+    if (heroLeft >= pl && heroLeft <= pr) {
+      skipScore++;
+      setMsg('skipMsg', `✅ 落上去了！+1`, 'win');
+      // 新平台
+      skipPlatformLeft = 30 + Math.random() * 220;
+      document.getElementById('skipPlatform').style.left = skipPlatformLeft + 'px';
+      // 英雄回到左边
+      setTimeout(() => { document.getElementById('skipHero').style.left = '20px'; }, 300);
+      reportScore('skip', skipScore);
+    } else {
+      setMsg('skipMsg', `😵 没踩到！得分 ${skipScore}`, 'high');
+      reportScore('skip', skipScore);
+      skipScore = 0;
+      setTimeout(initSkip, 1000);
+    }
+    document.getElementById('skipInfo').textContent = `分数：${skipScore}`;
+  }
+}
+
+/* ================= 笨鸟先飞 ================= */
+let flCanvas, flCtx, flBird = { y: 200, v: 0 }, flPipes = [], flScore = 0, flPlaying = false;
+let flBest = parseInt(localStorage.getItem('flBest') || '0', 10) || 0;
+let flTimer = null;
+
+function initFlappy() {
+  flCanvas = document.getElementById('flappyCanvas');
+  flCtx = flCanvas.getContext('2d');
+  flBird = { y: 200, v: 0 };
+  flPipes = [];
+  flScore = 0;
+  flPlaying = true;
+  document.getElementById('flappyInfo').textContent = `得分：0　最高：${flBest}`;
+  setMsg('flappyMsg', '', '');
+  clearInterval(flTimer);
+  flTimer = setInterval(flLoop, 30);
+  // 初始管道
+  flPipes.push({ x: 320, gap: 140, top: 80 + Math.random() * 140 });
+  flPipes.push({ x: 450, gap: 140, top: 80 + Math.random() * 140 });
+  drawFlappy();
+}
+
+function flLoop() {
+  if (!flPlaying) return;
+  flBird.v += 0.45;
+  flBird.y += flBird.v;
+
+  flPipes.forEach(p => p.x -= 3);
+  if (flPipes[0] && flPipes[0].x < -60) {
+    flPipes.shift();
+    flPipes.push({ x: 380, gap: 140, top: 60 + Math.random() * 160 });
+    flScore++;
+    document.getElementById('flappyInfo').textContent = `得分：${flScore}　最高：${flBest}`;
+  }
+
+  // 碰撞
+  if (flBird.y > 410 || flBird.y < -10) { endFlappy(); return; }
+  for (const p of flPipes) {
+    if (p.x < 70 && p.x + 50 > 40) {
+      if (flBird.y < p.top || flBird.y > p.top + p.gap) { endFlappy(); return; }
+    }
+  }
+  drawFlappy();
+}
+
+function drawFlappy() {
+  if (!flCtx) return;
+  flCtx.clearRect(0, 0, 320, 420);
+  flCtx.fillStyle = 'rgba(56,189,248,.15)';
+  flCtx.fillRect(0, 0, 320, 420);
+  // 管道
+  flCtx.fillStyle = '#16a34a';
+  flPipes.forEach(p => {
+    flCtx.fillRect(p.x, 0, 50, p.top);
+    flCtx.fillRect(p.x, p.top + p.gap, 50, 420 - p.top - p.gap);
+  });
+  // 鸟
+  flCtx.font = '24px Arial';
+  flCtx.textAlign = 'center';
+  flCtx.fillText('🐤', 55, flBird.y);
+}
+
+function endFlappy() {
+  flPlaying = false;
+  clearInterval(flTimer);
+  if (flScore > flBest) { flBest = flScore; localStorage.setItem('flBest', String(flBest)); }
+  document.getElementById('flappyInfo').textContent = `得分：${flScore}　最高：${flBest}`;
+  setMsg('flappyMsg', `😵 撞了！得分 ${flScore}`, 'high');
+  if (flScore > 0) reportScore('flappy', flScore * 20);
+}
+
+document.getElementById('flappyCanvas').addEventListener('click', () => {
+  if (flPlaying) flBird.v = -6.5;
+});
+
+/* ================= 迷宫寻宝 ================= */
+const MAZE_SIZE = 11;
+let mazeGrid = [], mazePlayer = { r: 0, c: 0 };
+
+function initMaze() {
+  // 全墙，随机打通
+  mazeGrid = Array(MAZE_SIZE).fill(0).map(() => Array(MAZE_SIZE).fill(1));
+  const carve = (r, c) => { mazeGrid[r][c] = 0; };
+  // 简单随机生长：从(0,0) DFS
+  const stack = [[0, 0]];
+  carve(0, 0);
+  while (stack.length) {
+    const [r, c] = stack[stack.length - 1];
+    const dirs = [[-1,0],[1,0],[0,-1],[0,1]].sort(() => Math.random() - 0.5);
+    let moved = false;
+    for (const [dr, dc] of dirs) {
+      const nr = r + dr * 2, nc = c + dc * 2;
+      if (nr >= 0 && nr < MAZE_SIZE && nc >= 0 && nc < MAZE_SIZE && mazeGrid[nr][nc] === 1) {
+        carve(r + dr, c + dc);
+        carve(nr, nc);
+        stack.push([nr, nc]);
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) stack.pop();
+  }
+  // 出口在右下
+  mazeGrid[MAZE_SIZE - 1][MAZE_SIZE - 1] = 2;
+  mazePlayer = { r: 0, c: 0 };
+  renderMaze();
+  setMsg('mazeMsg', '', '');
+}
+
+function renderMaze() {
+  const board = document.getElementById('mazeBoard');
+  board.style.gridTemplateColumns = `repeat(${MAZE_SIZE},1fr)`;
+  board.style.gridTemplateRows = `repeat(${MAZE_SIZE},1fr)`;
+  let html = '';
+  for (let r = 0; r < MAZE_SIZE; r++) {
+    for (let c = 0; c < MAZE_SIZE; c++) {
+      let bg = '#111827', content = '';
+      if (mazeGrid[r][c] === 0) bg = 'rgba(255,255,255,.08)';
+      if (mazeGrid[r][c] === 2) { bg = '#16a34a'; content = '🚪'; }
+      if (mazePlayer.r === r && mazePlayer.c === c) content = '🙂';
+      html += `<div style="background:${bg};display:flex;align-items:center;justify-content:center;font-size:12px;min-height:22px;border-radius:2px">${content}</div>`;
+    }
+  }
+  board.innerHTML = html;
+}
+
+function mazeKey(key) { handleMazeDir(key); }
+document.addEventListener('keydown', e => {
+  if (!document.getElementById('mazePage').classList.contains('active')) return;
+  handleMazeDir(e.key);
+});
+function handleMazeDir(key) {
+  const dirs = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  if (!dirs[key]) return;
+  const [dr, dc] = dirs[key];
+  const nr = mazePlayer.r + dr, nc = mazePlayer.c + dc;
+  if (nr < 0 || nr >= MAZE_SIZE || nc < 0 || nc >= MAZE_SIZE) return;
+  if (mazeGrid[nr][nc] === 1) return;
+  mazePlayer = { r: nr, c: nc };
+  if (mazeGrid[nr][nc] === 2) {
+    setMsg('mazeMsg', '🎉 找到出口！+100', 'win');
+    reportScore('maze', 100);
+    setTimeout(initMaze, 800);
+  }
+  renderMaze();
+}
+
+// 迷宫手机按钮（复用 dpad 样式，页面内加按钮）
+document.addEventListener('DOMContentLoaded', () => {});
 
 /* ================= 启动 ================= */
 
