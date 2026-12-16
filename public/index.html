@@ -731,6 +731,27 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 联机五子棋 -->
+<section id="onlinePage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div id="onlineLobby">
+      <div class="card-title">🌐 联机对战</div>
+      <button class="btn green" onclick="createRoom()">创建房间</button>
+      <div style="margin:12px 0;opacity:.5">或</div>
+      <input id="joinRoomInput" type="text" placeholder="输入房间号" maxlength="6" style="text-transform:uppercase">
+      <button class="btn yellow" onclick="joinRoom()">加入房间</button>
+      <div id="onlineMsg" class="msg"></div>
+    </div>
+    <div id="onlineGame" style="display:none">
+      <div class="info" id="onlineInfo"></div>
+      <div class="info" id="onlineRoomTag" style="font-size:12px">房间号：<b id="onlineRoomId"></b>（发给朋友）</div>
+      <div id="onlineBoard" style="display:grid;grid-template-columns:repeat(15,1fr);gap:1px;max-width:340px;margin:12px auto;aspect-ratio:1;background:#d4a373;padding:4px;border-radius:8px;user-select:none"></div>
+      <button class="btn ghost" onclick="leaveOnline()">退出对战</button>
+    </div>
+  </div>
+</section>
+
 <!-- 塔防 -->
 <section id="tdPage" class="screen">
   <button class="back" onclick="openGames()">← 返回大厅</button>
@@ -1045,7 +1066,8 @@ const GAMES = [
   { id: 'fishing', icon: '🎣', name: '钓鱼', desc: '随机钓到稀有鱼' },
   { id: 'rhythm', icon: '🎵', name: '节奏点击', desc: '卡准节拍得分' },
   { id: 'memorynum', icon: '🔢', name: '记忆数字', desc: '记住消失的数字' },
-  { id: 'matchshape', icon: '🔷', name: '图形消除', desc: '找相同图形配对' }
+  { id: 'matchshape', icon: '🔷', name: '图形消除', desc: '找相同图形配对' },
+  { id: 'online', icon: '🌐', name: '联机五子棋', desc: '网络对战' }
 ];
 function openGames() {
   renderGames();
@@ -1125,6 +1147,7 @@ function openGame(id) {
   if (id === 'rhythm') initRhythm();
   if (id === 'memorynum') initMemoryNum();
   if (id === 'matchshape') initMatchShape();
+  if (id === 'online') initOnline();
 }
 
 /* ================= 排行榜 ================= */
@@ -5069,6 +5092,103 @@ function clickMatchShape(isOdd) {
     setMsg('msMsg', '❌ 点错了', 'high');
   }
 }
+
+/* ================= 联机五子棋 ================= */
+let olRoom = '', olColor = '', olBoard = [], olTurn = 'black', olStatus = '';
+let olPoll = null;
+
+function initOnline() {
+  leaveOnline(true);
+}
+
+function leaveOnline(silent) {
+  clearInterval(olPoll);
+  olPoll = null;
+  olRoom = '';
+  if (!silent) {
+    document.getElementById('onlineLobby').style.display = 'block';
+    document.getElementById('onlineGame').style.display = 'none';
+  }
+}
+
+function createRoom() {
+  api('/api/online/create', { method: 'POST', body: '{}' }).then(d => {
+    olRoom = d.roomId;
+    olColor = d.color;
+    startOnlineUI();
+  }).catch(e => setMsg('onlineMsg', e.message, 'high'));
+}
+
+function joinRoom() {
+  const id = document.getElementById('joinRoomInput').value.trim().toUpperCase();
+  if (!id) { setMsg('onlineMsg', '输入房间号', 'high'); return; }
+  api('/api/online/join', { method: 'POST', body: JSON.stringify({ roomId: id }) }).then(d => {
+    olRoom = d.roomId;
+    olColor = d.color;
+    startOnlineUI();
+  }).catch(e => setMsg('onlineMsg', e.message, 'high'));
+}
+
+function startOnlineUI() {
+  document.getElementById('onlineLobby').style.display = 'none';
+  document.getElementById('onlineGame').style.display = 'block';
+  document.getElementById('onlineRoomId').textContent = olRoom;
+  setMsg('onlineMsg', '');
+  renderOnlineBoard();
+  olPoll = setInterval(pollOnline, 2000);
+  pollOnline();
+}
+
+function renderOnlineBoard() {
+  const board = document.getElementById('onlineBoard');
+  let html = '';
+  for (let r = 0; r < 15; r++) {
+    for (let c = 0; c < 15; c++) {
+      const v = (olBoard[r] && olBoard[r][c]) || '';
+      const piece = v === 'black' ? '<span style="color:#111">⚫</span>' : (v === 'white' ? '⚪' : '');
+      html += `<div style="background:${piece ? 'transparent' : 'rgba(0,0,0,.08)'};display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer" onclick="clickOnline(${r},${c})">${piece}</div>`;
+    }
+  }
+  board.innerHTML = html;
+}
+
+function clickOnline(r, c) {
+  if (olStatus !== 'playing') { setMsg('onlineMsg', '对战未开始或已结束', 'high'); return; }
+  if (olTurn !== olColor) { setMsg('onlineMsg', '还没轮到你', 'high'); return; }
+  if (olBoard[r] && olBoard[r][c]) return;
+  api('/api/online/move', {
+    method: 'POST',
+    body: JSON.stringify({ roomId: olRoom, r, c, color: olColor })
+  }).then(d => {
+    pollOnline();
+    if (d.win) {
+      setMsg('onlineMsg', `🎉 你赢了！`, 'win');
+      reportScore('online', 200);
+    }
+  }).catch(e => setMsg('onlineMsg', e.message, 'high'));
+}
+
+function pollOnline() {
+  if (!olRoom) return;
+  api('/api/online/state?room=' + olRoom).then(d => {
+    olBoard = d.board || [];
+    olTurn = d.turn;
+    olStatus = d.status;
+    renderOnlineBoard();
+    if (d.status === 'waiting') {
+      document.getElementById('onlineInfo').textContent = '等待对手加入……房间号 ' + olRoom;
+    } else if (d.status === 'finished') {
+      document.getElementById('onlineInfo').textContent = '对战结束';
+    } else {
+      const yourTurn = olTurn === olColor;
+      document.getElementById('onlineInfo').textContent =
+        (yourTurn ? '轮到你（' + (olColor === 'black' ? '⚫' : '⚪') + '）' : '对方思考中…') +
+        `　你执${olColor === 'black' ? '黑' : '白'}`;
+    }
+  }).catch(() => {});
+}
+
+/* ================= 启动 ================= */
 
 /* ================= 启动 ================= */
 (async function init() {

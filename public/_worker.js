@@ -268,6 +268,90 @@ export default {
           }
         }
 
+        // ===== 联机对战（五子棋）=====
+        // 创建房间
+        if (path === '/api/online/create' && method === 'POST') {
+          const roomId = Math.random().toString(36).slice(2, 6).toUpperCase();
+          await env.DB.prepare(
+            'INSERT INTO online_rooms (room_id, host, host_color, guest, status, board, turn, updated_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)'
+          ).bind(roomId, user.username, 'black', 'waiting', '[]', 'black', Date.now()).run();
+          return Response.json({ roomId, color: 'black' });
+        }
+
+        // 加入房间
+        if (path === '/api/online/join' && method === 'POST') {
+          const { roomId } = body;
+          if (!roomId) return Response.json({ error: '请输入房间号' }, { status: 400 });
+          const room = await env.DB.prepare('SELECT * FROM online_rooms WHERE room_id = ?').bind(roomId.toUpperCase()).first();
+          if (!room) return Response.json({ error: '房间不存在' }, { status: 404 });
+          if (room.guest && room.guest !== user.username) return Response.json({ error: '房间已满' }, { status: 400 });
+          if (!room.guest) {
+            await env.DB.prepare('UPDATE online_rooms SET guest = ?, status = ? WHERE room_id = ?')
+              .bind(user.username, 'playing', roomId.toUpperCase()).run();
+          }
+          return Response.json({ roomId: roomId.toUpperCase(), color: room.host === user.username ? 'black' : 'white' });
+        }
+
+        // 查询房间状态（轮询用）
+        if (path === '/api/online/state' && method === 'GET') {
+          const roomId = url.searchParams.get('room');
+          const room = await env.DB.prepare('SELECT * FROM online_rooms WHERE room_id = ?').bind(roomId).first();
+          if (!room) return Response.json({ error: '房间不存在' }, { status: 404 });
+          let board = [];
+          try { board = JSON.parse(room.board || '[]'); } catch (e) {}
+          let moves = [];
+          try { moves = JSON.parse(room.moves || '[]'); } catch (e) {}
+          return Response.json({
+            host: room.host, guest: room.guest, status: room.status,
+            board, moves, turn: room.turn,
+            host_color: room.host_color
+          });
+        }
+
+        // 落子
+        if (path === '/api/online/move' && method === 'POST') {
+          const { roomId, r, c, color } = body;
+          const room = await env.DB.prepare('SELECT * FROM online_rooms WHERE room_id = ?').bind(roomId).first();
+          if (!room) return Response.json({ error: '房间不存在' }, { status: 404 });
+          if (room.status !== 'playing') return Response.json({ error: '对战未开始' }, { status: 400 });
+          if (room.turn !== color) return Response.json({ error: '还没轮到你' }, { status: 400 });
+          let board = [];
+          try { board = JSON.parse(room.board || '[]'); } catch (e) {}
+          let moves = [];
+          try { moves = JSON.parse(room.moves || '[]'); } catch (e) {}
+          if (!board[r] || board[r][c]) return Response.json({ error: '不能下这里' }, { status: 400 });
+          // 落子权限：黑=host，白=guest
+          const isHost = user.username === room.host;
+          const isGuest = user.username === room.guest;
+          if ((color === 'black' && !isHost) || (color === 'white' && !isGuest)) {
+            return Response.json({ error: '你不是这一方' }, { status: 403 });
+          }
+          // 五子棋胜利判断
+          const check = (dr, dc) => {
+            let n = 1;
+            for (let s = 1; s < 5; s++) {
+              const nr = r + dr * s, nc = c + dc * s;
+              if (nr < 0 || nr >= 15 || nc < 0 || nc >= 15 || board[nr]?.[nc] !== color) break;
+              n++;
+            }
+            for (let s = 1; s < 5; s++) {
+              const nr = r - dr * s, nc = c - dc * s;
+              if (nr < 0 || nr >= 15 || nc < 0 || nc >= 15 || board[nr]?.[nc] !== color) break;
+              n++;
+            }
+            return n >= 5;
+          };
+          const win = [[0,1],[1,0],[1,1],[1,-1]].some(([dr,dc]) => check(dr,dc));
+          board[r] = board[r] || [];
+          board[r][c] = color;
+          moves.push({ r, c, color });
+          const nextTurn = color === 'black' ? 'white' : 'black';
+          await env.DB.prepare(
+            'UPDATE online_rooms SET board = ?, moves = ?, turn = ?, status = ?, updated_at = ? WHERE room_id = ?'
+          ).bind(JSON.stringify(board), JSON.stringify(moves), nextTurn, win ? 'finished' : 'playing', Date.now(), roomId).run();
+          return Response.json({ ok: true, win });
+        }
+
         if (path === '/api/logout' && method === 'POST') {
           const h = request.headers.get('Authorization') || '';
           const token = h.startsWith('Bearer ') ? h.slice(7) : null;
