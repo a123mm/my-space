@@ -668,6 +668,32 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
   </div>
 </section>
 
+<!-- 打气球 -->
+<section id="balloonPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="balloonInfo">得分：0　时间：30</div>
+    <div id="balloonField" style="position:relative;height:300px;background:rgba(255,255,255,.05);border-radius:12px;overflow:hidden;margin:12px auto;max-width:340px"></div>
+    <button class="btn green" id="balloonBtn" onclick="startBalloon()">开始</button>
+    <div id="balloonMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">30 秒内点破气球得分，彩色气球 10 分，金色气球 50 分</div>
+  </div>
+</section>
+
+<!-- 钓鱼 -->
+<section id="fishingPage" class="screen">
+  <button class="back" onclick="openGames()">← 返回大厅</button>
+  <div class="card" style="text-align:center">
+    <div class="info" id="fishingInfo">背包：空</div>
+    <div class="big" id="fishingShow">🎣</div>
+    <div id="fishingZone" style="min-height:60px;font-size:14px;opacity:.8;margin:8px 0"></div>
+    <button class="btn green" onclick="castFishing()">抛竿</button>
+    <button class="btn ghost" onclick="initFishing()">清空背包</button>
+    <div id="fishingMsg" class="msg"></div>
+    <div class="info" style="font-size:12px">抛竿后等鱼上钩，浮标抖动时点「收杆」，太早点或太晚点都会跑鱼</div>
+  </div>
+</section>
+
 <!-- 塔防 -->
 <section id="tdPage" class="screen">
   <button class="back" onclick="openGames()">← 返回大厅</button>
@@ -977,7 +1003,9 @@ const GAMES = [
   { id: 'checkers', icon: '🔴', name: '跳棋', desc: '本地双人吃子' },
   { id: 'jungle', icon: '🦁', name: '斗兽棋', desc: '大吃小斗兽' },
   { id: 'puzzle', icon: '🧩', name: '数字华容道', desc: '滑动拼图' },
-  { id: 'junqi', icon: '🎖️', name: '军棋暗棋', desc: '翻牌大吃小' }
+  { id: 'junqi', icon: '🎖️', name: '军棋暗棋', desc: '翻牌大吃小' },
+  { id: 'balloon', icon: '🎈', name: '打气球', desc: '限时点破气球' },
+  { id: 'fishing', icon: '🎣', name: '钓鱼', desc: '随机钓到稀有鱼' }
 ];
 function openGames() {
   renderGames();
@@ -1052,6 +1080,8 @@ function openGame(id) {
   if (id === 'jungle') initJungle();
   if (id === 'puzzle') initPuzzle();
   if (id === 'junqi') initJq();
+  if (id === 'balloon') initBalloon();
+  if (id === 'fishing') initFishing();
 }
 
 /* ================= 排行榜 ================= */
@@ -4712,6 +4742,148 @@ function attackJq(from, to) {
     updateJqInfo();
   }
 }
+
+/* ================= 打气球 ================= */
+let balloonTimer = null;
+let balloonPlaying = false;
+let balloonScore = 0;
+let balloonTime = 30;
+
+function initBalloon() {
+  clearInterval(balloonTimer);
+  balloonPlaying = false;
+  balloonScore = 0;
+  balloonTime = 30;
+  document.getElementById('balloonField').innerHTML = '';
+  document.getElementById('balloonInfo').textContent = '得分：0　时间：30';
+  const btn = document.getElementById('balloonBtn');
+  btn.textContent = '开始';
+  btn.disabled = false;
+  setMsg('balloonMsg', '', '');
+}
+
+function startBalloon() {
+  if (balloonPlaying) return;
+  balloonPlaying = true;
+  balloonScore = 0;
+  balloonTime = 30;
+  document.getElementById('balloonBtn').disabled = true;
+  setMsg('balloonMsg', '', '');
+
+  // 每 600ms 冒一个气球
+  const spawn = setInterval(() => {
+    if (!balloonPlaying) { clearInterval(spawn); return; }
+    spawnBalloon();
+  }, 600);
+
+  balloonTimer = setInterval(() => {
+    balloonTime--;
+    document.getElementById('balloonInfo').textContent = `得分：${balloonScore}　时间：${balloonTime}`;
+    if (balloonTime <= 0) {
+      balloonPlaying = false;
+      clearInterval(balloonTimer);
+      clearInterval(spawn);
+      document.getElementById('balloonBtn').disabled = false;
+      document.getElementById('balloonBtn').textContent = '再来一局';
+      setMsg('balloonMsg', `⏰ 时间到！得分 ${balloonScore}`, 'win');
+      if (balloonScore > 0) reportScore('balloon', balloonScore);
+    }
+  }, 1000);
+}
+
+function spawnBalloon() {
+  const field = document.getElementById('balloonField');
+  if (!field) return;
+  const golden = Math.random() < 0.15;
+  const colors = ['#f87171', '#60a5fa', '#4ade80', '#facc15', '#a855f7'];
+  const el = document.createElement('div');
+  el.textContent = '🎈';
+  el.style.cssText = `position:absolute;font-size:30px;cursor:pointer;left:${Math.random() * 88}%;bottom:-30px;color:${golden ? '#facc15' : colors[Math.floor(Math.random() * colors.length)]};filter:${golden ? 'drop-shadow(0 0 6px #facc15)' : 'none'}`;
+  const value = golden ? 50 : 10;
+  el.onclick = () => {
+    if (!balloonPlaying) return;
+    balloonScore += value;
+    document.getElementById('balloonInfo').textContent = `得分：${balloonScore}　时间：${balloonTime}`;
+    el.remove();
+  };
+  field.appendChild(el);
+  // 用 CSS 动画上浮
+  const dur = 3 + Math.random() * 2;
+  el.animate([{ bottom: '-30px' }, { bottom: '105%' }], { duration: dur * 1000, easing: 'linear' });
+  setTimeout(() => el.remove(), dur * 1000);
+}
+
+/* ================= 钓鱼 ================= */
+const FISH_TYPES = [
+  { icon: '🐟', name: '小黄鱼', pts: 10, w: 40 },
+  { icon: '🐠', name: '热带鱼', pts: 20, w: 25 },
+  { icon: '🦐', name: '大虾', pts: 30, w: 15 },
+  { icon: '🦀', name: '螃蟹', pts: 40, w: 10 },
+  { icon: '🐙', name: '章鱼', pts: 60, w: 6 },
+  { icon: '🐋', name: '鲸鱼', pts: 100, w: 2 },
+  { icon: '👟', name: '破鞋', pts: 1, w: 2 }
+];
+let fishingState = 'idle'; // idle / waiting / bite
+let fishingTimeout = null;
+let fishingBag = [];
+
+function initFishing() {
+  clearTimeout(fishingTimeout);
+  fishingState = 'idle';
+  fishingBag = [];
+  document.getElementById('fishingShow').textContent = '🎣';
+  document.getElementById('fishingZone').textContent = '';
+  document.getElementById('fishingInfo').textContent = '背包：空';
+  setMsg('fishingMsg', '', '');
+}
+
+function pickFish() {
+  const total = FISH_TYPES.reduce((a, f) => a + f.w, 0);
+  let r = Math.random() * total;
+  for (const f of FISH_TYPES) { r -= f.w; if (r <= 0) return f; }
+  return FISH_TYPES[0];
+}
+
+function castFishing() {
+  if (fishingState !== 'idle') return;
+  fishingState = 'waiting';
+  document.getElementById('fishingShow').textContent = '🌊';
+  document.getElementById('fishingZone').textContent = '等待鱼上钩……';
+  // 1~4 秒后鱼上钩
+  const wait = 1000 + Math.random() * 3000;
+  fishingTimeout = setTimeout(() => {
+    fishingState = 'bite';
+    const fish = pickFish();
+    document.getElementById('fishingShow').textContent = fish.icon;
+    document.getElementById('fishingZone').textContent = '咬钩了！快收杆！';
+    // 1.2 秒内必须收杆
+    fishingTimeout = setTimeout(() => {
+      if (fishingState === 'bite') {
+        fishingState = 'idle';
+        document.getElementById('fishingShow').textContent = '🎣';
+        document.getElementById('fishingZone').textContent = '';
+        setMsg('fishingMsg', '😮 鱼跑了！手速太慢', 'high');
+      }
+    }, 1200);
+    window._pendingFish = fish;
+  }, wait);
+}
+
+// 收杆：点鱼图或双击页面触发
+document.getElementById('fishingShow').onclick = () => {
+  if (fishingState !== 'bite') return;
+  const fish = window._pendingFish || FISH_TYPES[0];
+  fishingState = 'idle';
+  clearTimeout(fishingTimeout);
+  fishingBag.push(fish);
+  const total = fishingBag.reduce((a, f) => a + f.pts, 0);
+  document.getElementById('fishingShow').textContent = '🎣';
+  document.getElementById('fishingZone').textContent = '';
+  document.getElementById('fishingInfo').textContent = `背包：${fishingBag.map(f => f.icon).join('')}　总分 ${total}`;
+  setMsg('fishingMsg', `🎉 钓到 ${fish.name} +${fish.pts}`, 'win');
+  reportScore('fishing', total);
+};
+
 
 /* ================= 启动 ================= */
 (async function init() {
