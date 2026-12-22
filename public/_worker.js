@@ -109,6 +109,13 @@ export default {
           if (!targetUser) return Response.json({ error: '用户不存在' }, { status: 404 });
           
           await env.DB.prepare('UPDATE users SET visits = COALESCE(visits, 0) + 1 WHERE id = ?').bind(targetUser.id).run();
+          // 记录访客足迹（看自己主页不记；容错：表未建时不影响主页）
+          if (user.username !== targetUsername) {
+            try {
+              await env.DB.prepare('INSERT INTO visits_log (visitor, owner, at) VALUES (?, ?, ?)')
+                .bind(user.username, targetUsername, Date.now()).run();
+            } catch (e) {}
+          }
           
           const msgs = await env.DB.prepare('SELECT * FROM messages WHERE receiver = ? ORDER BY created_at DESC LIMIT 50').bind(targetUsername).all();
           return Response.json({ 
@@ -304,7 +311,8 @@ export default {
           return Response.json({
             host: room.host, guest: room.guest, status: room.status,
             board, moves, turn: room.turn,
-            host_color: room.host_color
+            host_color: room.host_color,
+            winner: room.winner || ''
           });
         }
 
@@ -350,6 +358,90 @@ export default {
             'UPDATE online_rooms SET board = ?, moves = ?, turn = ?, status = ?, updated_at = ? WHERE room_id = ?'
           ).bind(JSON.stringify(board), JSON.stringify(moves), nextTurn, win ? 'finished' : 'playing', Date.now(), roomId).run();
           return Response.json({ ok: true, win });
+        }
+
+        // ===== 访客足迹 / 联机悔棋·认输·聊天 =====
+        // 我的最近访客（按 visitor 去重保留最新，最多 20 条）
+        if (path === '/api/visitors' && method === 'GET') {
+          try {
+            const rows = await env.DB.prepare(
+              'SELECT v.visitor, MAX(v.at) AS at, u.nick, u.avatar FROM visits_log v LEFT JOIN users u ON u.username = v.visitor WHERE v.owner = ? GROUP BY v.visitor ORDER BY at DESC LIMIT 20'
+            ).bind(user.username).all();
+            const visitors = rows.results.map(r => ({ username: r.visitor, nick: r.nick || r.visitor, avatar: r.avatar || '', at: r.at }));
+            return Response.json({ visitors });
+          } catch (e) {
+            return Response.json({ visitors: [] });
+          }
+        }
+
+        // 悔棋：弹出最后一步，用剩余 moves 重建棋盘
+        if (path === '/api/online/undo' && method === 'POST') {
+          const { roomId } = body;
+          if (!roomId) return Response.json({ error: '请输入房间号' }, { status: 400 });
+          const room = await env.DB.prepare('SELECT * FROM online_rooms WHERE room_id = ?').bind(roomId).first();
+          if (!room) return Response.json({ error: '房间不存在' }, { status: 404 });
+          if (user.username !== room.host && user.username !== room.guest) return Response.json({ error: '你不在这个房间' }, { status: 403 });
+          if (room.status !== 'playing') return Response.json({ error: '对战未在进行' }, { status: 400 });
+          let moves = [];
+          try { moves = JSON.parse(room.moves || '[]'); } catch (e) {}
+          if (!moves.length) return Response.json({ error: '没有可悔的棋' }, { status: 400 });
+          const last = moves.pop();
+          const board = [];
+          for (const m of moves) {
+            board[m.r] = board[m.r] || [];
+            board[m.r][m.c] = m.color;
+          }
+          await env.DB.prepare(
+            'UPDATE online_rooms SET board = ?, moves = ?, turn = ?, winner = ?, updated_at = ? WHERE room_id = ?'
+          ).bind(JSON.stringify(board), JSON.stringify(moves), last.color, '', Date.now(), roomId).run();
+          return Response.json({ ok: true });
+        }
+
+        // 认输：认输方判负，对方获胜
+        if (path === '/api/online/resign' && method === 'POST') {
+          const { roomId } = body;
+          if (!roomId) return Response.json({ error: '请输入房间号' }, { status: 400 });
+          const room = await env.DB.prepare('SELECT * FROM online_rooms WHERE room_id = ?').bind(roomId).first();
+          if (!room) return Response.json({ error: '房间不存在' }, { status: 404 });
+          if (user.username !== room.host && user.username !== room.guest) return Response.json({ error: '你不在这个房间' }, { status: 403 });
+          if (room.status !== 'playing') return Response.json({ error: '对战未在进行' }, { status: 400 });
+          const winner = user.username === room.host ? 'white' : 'black';
+          await env.DB.prepare(
+            'UPDATE online_rooms SET status = ?, winner = ?, updated_at = ? WHERE room_id = ?'
+          ).bind('finished', winner, Date.now(), roomId).run();
+          return Response.json({ ok: true, winner });
+        }
+
+        // 房间聊天：发送（仅参与者，trim 后最多 200 字）
+        if (path === '/api/online/chat' && method === 'POST') {
+          const { roomId, text } = body;
+          if (!roomId) return Response.json({ error: '请输入房间号' }, { status: 400 });
+          const room = await env.DB.prepare('SELECT * FROM online_rooms WHERE room_id = ?').bind(roomId).first();
+          if (!room) return Response.json({ error: '房间不存在' }, { status: 404 });
+          if (user.username !== room.host && user.username !== room.guest) return Response.json({ error: '你不在这个房间' }, { status: 403 });
+          const msg = String(text || '').trim().slice(0, 200);
+          if (msg) {
+            try {
+              await env.DB.prepare('INSERT INTO online_chat (room_id, sender, text, at) VALUES (?, ?, ?, ?)')
+                .bind(roomId, user.username, msg, Date.now()).run();
+            } catch (e) {
+              return Response.json({ error: '聊天表未创建，请先在 D1 执行建表 SQL' }, { status: 500 });
+            }
+          }
+          return Response.json({ ok: true });
+        }
+
+        // 房间聊天：取最近 30 条（按时间升序返回）
+        if (path === '/api/online/chat' && method === 'GET') {
+          const roomId = url.searchParams.get('room');
+          try {
+            const rows = await env.DB.prepare(
+              'SELECT sender, text, at FROM online_chat WHERE room_id = ? ORDER BY at DESC LIMIT 30'
+            ).bind(roomId).all();
+            return Response.json({ messages: rows.results.reverse() });
+          } catch (e) {
+            return Response.json({ messages: [] });
+          }
         }
 
         if (path === '/api/logout' && method === 'POST') {
