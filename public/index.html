@@ -202,7 +202,13 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
       <div class="cover" id="pCover"></div>
       <div class="avatar" id="pAvatar">🐱</div>
       <div class="pname" id="pName">...</div>
+      <div class="pmeta" id="pLevel" style="font-size:13px;margin-bottom:4px;color:#facc15"></div>
       <div class="pmeta" id="pMeta"></div>
+      <div class="pmeta" id="pSig" style="margin-top:4px;font-style:italic"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">🏅 徽章墙</div>
+      <div id="badgesWall" style="display:flex;flex-wrap:wrap;gap:8px"></div>
     </div>
     <div class="card">
       <div class="card-title">📝 我的简介</div>
@@ -219,6 +225,13 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
       <div class="theme-chips" id="themePicker"></div>
     </div>
     <div class="card">
+      <div class="card-title">🖼️ 主页装扮</div>
+      <input id="coverInput" type="text" maxlength="200" placeholder="封面图片 URL（留空恢复默认）" style="font-size:14px;padding:10px 12px;text-align:left">
+      <input id="sigInput" type="text" maxlength="50" placeholder="个性签名" style="font-size:14px;padding:10px 12px;text-align:left">
+      <button class="btn" onclick="saveDecor()">保存装扮</button>
+      <div class="hint" id="decorHint"></div>
+    </div>
+    <div class="card">
   <div class="card-title">📊 我的数据</div>
   <div class="stats" id="pStats"></div>
 </div>
@@ -226,6 +239,20 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
     <div class="card">
       <div class="card-title">👣 访客足迹</div>
       <div id="visitorsList" style="font-size:14px;line-height:1.6">加载中…</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">👥 我的好友</div>
+      <div id="friendsList" style="font-size:14px;line-height:1.6">加载中…</div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <input id="friendInput" type="text" maxlength="30" placeholder="输入对方用户名" style="flex:1;width:auto;margin-bottom:0;padding:10px;font-size:14px;text-align:left">
+        <button class="btn" style="width:auto;padding:10px 16px;font-size:14px" onclick="addFriend()">加好友</button>
+      </div>
+      <div class="hint" id="friendHint"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">📡 全站动态</div>
+      <div id="feedList" style="font-size:13px;line-height:1.7">加载中…</div>
     </div>
 
 <div class="card">
@@ -301,6 +328,20 @@ canvas{max-width:100%;margin:12px auto;border-radius:12px;background:rgba(255,25
     <div class="card">
       <div class="card-title">📬 留言板</div>
       <div id="vMsgList" style="font-size:14px;line-height:1.6;opacity:.85">加载中…</div>
+    </div>
+  </section>
+
+  <!-- 私信 -->
+  <section id="dmPage" class="screen">
+    <button class="back" onclick="show('profilePage')">← 返回主页</button>
+    <div class="card">
+      <div class="card-title" id="dmTitle">💬 私信</div>
+      <div id="dmList" style="max-height:320px;overflow-y:auto;text-align:left;font-size:14px;line-height:1.7;background:rgba(0,0,0,.15);border-radius:10px;padding:10px;margin-bottom:10px">加载中…</div>
+      <div style="display:flex;gap:8px">
+        <input id="dmInput" type="text" maxlength="200" placeholder="写点什么…" style="flex:1;width:auto;margin-bottom:0;padding:10px;font-size:14px;text-align:left">
+        <button class="btn" style="width:auto;padding:10px 16px;font-size:14px" onclick="sendDm()">发送</button>
+      </div>
+      <div class="hint" id="dmHint"></div>
     </div>
   </section>
 
@@ -1152,7 +1193,7 @@ async function enterProfile() {
   document.getElementById('bioHint').textContent = '';
 
   const days = Math.floor((Date.now() - me.created) / 86400000) + 1;
-  document.getElementById('pMeta').textContent = '@' + me.username + '　·　第 ' + days + ' 天';
+  document.getElementById('pMeta').textContent = '@' + me.username + '　·　第 ' + days + ' 天' + (me.total != null ? '　·　总分 ' + me.total : '');
 
   renderAvatars();
   renderThemePicker();
@@ -1164,6 +1205,10 @@ if (me.username === '666') {
   document.getElementById('adminCard').style.display = 'block';
 }
 loadVisitors();
+renderBadges();
+applyDecor();
+loadFriends();
+loadFeed();
 show('profilePage');
 }
 
@@ -1228,6 +1273,174 @@ async function loadVisitors() {
     ).join('');
   } catch (e) {
     box.innerHTML = '<div style="opacity:.5">访客加载失败</div>';
+  }
+}
+
+/* ================= 等级 / 徽章 / 装扮 ================= */
+function jsStr(s) {
+  return esc(String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+}
+
+function renderBadges() {
+  const wall = document.getElementById('badgesWall');
+  const badges = (me && me.badges) || [];
+  if (!badges.length) {
+    wall.innerHTML = '<div style="opacity:.5;font-size:13px">还没有徽章，多玩游戏多签到吧~</div>';
+    return;
+  }
+  wall.innerHTML = badges.map(b =>
+    `<span style="display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);font-size:13px">${esc(b.icon || '🏅')} ${esc(b.name || '')}</span>`
+  ).join('');
+}
+
+function applyDecor() {
+  const coverEl = document.getElementById('pCover');
+  const cover = String(me.cover || '').replace(/["\\\r\n]/g, '');
+  if (/^https?:\/\//i.test(cover)) {
+    coverEl.style.backgroundImage = 'url("' + cover + '")';
+    coverEl.style.backgroundSize = 'cover';
+    coverEl.style.backgroundPosition = 'center';
+  } else {
+    coverEl.style.backgroundImage = '';
+    coverEl.style.backgroundSize = '';
+    coverEl.style.backgroundPosition = '';
+  }
+  document.getElementById('coverInput').value = me.cover || '';
+  document.getElementById('sigInput').value = me.signature || '';
+  document.getElementById('pSig').textContent = me.signature || '';
+  const lv = me.level;
+  document.getElementById('pLevel').textContent = lv ? ((lv.icon || '') + ' ' + (lv.name || '')).trim() : '';
+}
+
+async function saveDecor() {
+  const cover = document.getElementById('coverInput').value.trim();
+  const signature = document.getElementById('sigInput').value.trim();
+  try {
+    const d = await api('/api/profile', { method: 'PUT', body: JSON.stringify({ cover, signature }) });
+    me = d.user;
+    applyDecor();
+    const h = document.getElementById('decorHint');
+    h.textContent = '✅ 已保存';
+    setTimeout(() => { h.textContent = ''; }, 1500);
+  } catch (e) { setMsg('decorHint', e.message, 'high'); }
+}
+
+/* ================= 好友 ================= */
+async function loadFriends() {
+  const box = document.getElementById('friendsList');
+  try {
+    const d = await api('/api/friends');
+    const list = d.friends || [];
+    if (!list.length) {
+      box.innerHTML = '<div style="opacity:.5">还没有好友，输入用户名添加吧</div>';
+      return;
+    }
+    box.innerHTML = list.map(f =>
+      `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+        <span style="font-size:20px">${esc(f.avatar || '🐱')}</span>
+        <b>${esc(f.nick || f.username)}</b>
+        <span style="font-size:12px;opacity:.5">@${esc(f.username)}</span>
+        <span style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn-logout" onclick="openDm('${jsStr(f.username)}')">私信</button>
+          <button class="btn-logout" style="color:#f87171" onclick="removeFriend('${jsStr(f.username)}')">删除</button>
+        </span>
+      </div>`
+    ).join('');
+  } catch (e) {
+    box.innerHTML = '<div style="opacity:.5">好友加载失败</div>';
+  }
+}
+
+async function addFriend() {
+  const input = document.getElementById('friendInput');
+  const username = input.value.trim();
+  if (!username) { setMsg('friendHint', '输入对方用户名', 'high'); return; }
+  try {
+    await api('/api/friends', { method: 'POST', body: JSON.stringify({ username }) });
+    input.value = '';
+    setMsg('friendHint', '✅ 已添加好友', 'win');
+    loadFriends();
+  } catch (e) { setMsg('friendHint', e.message, 'high'); }
+}
+
+async function removeFriend(u) {
+  if (!confirm('确定删除好友 ' + u + '？')) return;
+  try {
+    await api('/api/friends/remove', { method: 'POST', body: JSON.stringify({ username: u }) });
+    loadFriends();
+  } catch (e) { setMsg('friendHint', e.message, 'high'); }
+}
+
+/* ================= 私信 ================= */
+let dmWith = '';
+
+function openDm(u) {
+  dmWith = u;
+  document.getElementById('dmTitle').textContent = '💬 与 ' + u + ' 私信';
+  document.getElementById('dmInput').value = '';
+  document.getElementById('dmHint').textContent = '';
+  show('dmPage');
+  loadDm();
+}
+
+async function loadDm() {
+  if (!dmWith) return;
+  const box = document.getElementById('dmList');
+  try {
+    const d = await api('/api/dm?with=' + encodeURIComponent(dmWith));
+    const msgs = d.messages || [];
+    if (!msgs.length) {
+      box.innerHTML = '<div style="opacity:.5">还没有私信，说点什么吧~</div>';
+      return;
+    }
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    const myName = me ? me.username : '';
+    box.innerHTML = msgs.map(m =>
+      `<div style="padding:3px 0"><b style="color:${m.sender === myName ? '#4ade80' : '#93c5fd'}">${esc(m.sender)}</b> <span style="opacity:.85">${esc(m.text)}</span> <span style="font-size:11px;opacity:.45">${relTime(m.at)}</span></div>`
+    ).join('');
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  } catch (e) {
+    box.innerHTML = '<div style="opacity:.5">私信加载失败</div>';
+  }
+}
+
+async function sendDm() {
+  if (!dmWith) return;
+  const input = document.getElementById('dmInput');
+  const text = input.value.trim();
+  if (!text) return;
+  try {
+    await api('/api/dm', { method: 'POST', body: JSON.stringify({ to: dmWith, text }) });
+    input.value = '';
+    loadDm();
+  } catch (e) { setMsg('dmHint', e.message, 'high'); }
+}
+
+document.getElementById('dmInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendDm(); });
+
+/* ================= 全站动态 ================= */
+const FEED_ICON = { score: '🎮', signin: '📅', friend: '👥', badge: '🏅', level: '⬆️' };
+
+async function loadFeed() {
+  const box = document.getElementById('feedList');
+  try {
+    const d = await api('/api/activity');
+    const feed = d.feed || [];
+    if (!feed.length) {
+      box.innerHTML = '<div style="opacity:.5">还没有动态</div>';
+      return;
+    }
+    box.innerHTML = feed.map(f => {
+      const icon = Object.prototype.hasOwnProperty.call(FEED_ICON, f.kind) ? FEED_ICON[f.kind] : '✨';
+      return `<div style="padding:5px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+        <span style="font-size:16px">${esc(f.avatar || '🐱')}</span>
+        <b>${esc(f.nick || f.username)}</b>
+        <span style="opacity:.85">${icon} ${esc(f.detail || f.kind || '')}</span>
+        <span style="font-size:12px;opacity:.5;margin-left:6px">${relTime(f.at)}</span>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    box.innerHTML = '<div style="opacity:.5">动态加载失败</div>';
   }
 }
 
