@@ -25,7 +25,24 @@ export default {
         };
 
         const makeToken = () => crypto.randomUUID().replace(/-/g, '');
-        const publicUser = (u) => ({ username: u.username, nick: u.nick, avatar: u.avatar, bio: u.bio, created: u.created_at, visits: u.visits || 0 });
+        const publicUser = (u) => ({ username: u.username, nick: u.nick, avatar: u.avatar, bio: u.bio, cover: u.cover || '', signature: u.signature || '', created: u.created_at, visits: u.visits || 0 });
+
+        // 等级档位：按 total 取达到的最高档
+        const LEVELS = [[0, '青铜', '🥉'], [500, '白银', '🥈'], [1500, '黄金', '🥇'], [3000, '铂金', '💎'], [6000, '钻石', '💠'], [10000, '王者', '👑']];
+        // 带统计的用户信息：总分 / 游戏数 / 等级 / 徽章
+        const withStats = async (u) => {
+          const row = await env.DB.prepare('SELECT COALESCE(SUM(score), 0) AS total, COUNT(*) AS games FROM scores WHERE user_id = ?').bind(u.id).first();
+          const total = row?.total || 0;
+          const games = row?.games || 0;
+          let level = { name: '青铜', icon: '🥉' };
+          for (const [min, name, icon] of LEVELS) { if (total >= min) level = { name, icon }; }
+          const badges = [];
+          if (games >= 5) badges.push({ id: 'g5', icon: '🎮', name: '五游戏达人' });
+          if (games >= 20) badges.push({ id: 'g20', icon: '🕹️', name: '游戏狂人' });
+          if (total >= 1500) badges.push({ id: 's1500', icon: '🏅', name: '千分俱乐部' });
+          if (total >= 6000) badges.push({ id: 's6000', icon: '🏆', name: '六千大佬' });
+          return { ...publicUser(u), total, level, badges };
+        };
 
         // 注册
         if (path === '/api/register' && method === 'POST') {
@@ -46,7 +63,7 @@ export default {
           const token = makeToken();
           await env.DB.prepare('INSERT INTO tokens (token, user_id) VALUES (?, ?)').bind(token, userId).run();
           const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
-          return Response.json({ token, user: publicUser(user) });
+          return Response.json({ token, user: await withStats(user) });
         }
 
         // 登录
@@ -56,7 +73,7 @@ export default {
           if (!user || await hashPwd(password, user.salt) !== user.password_hash) return Response.json({ error: '账号或密码不对' }, { status: 400 });
           const token = makeToken();
           await env.DB.prepare('INSERT INTO tokens (token, user_id) VALUES (?, ?)').bind(token, user.id).run();
-          return Response.json({ token, user: publicUser(user) });
+          return Response.json({ token, user: await withStats(user) });
         }
 
         // 获取密保问题
@@ -92,14 +109,22 @@ export default {
         const user = await getAuthUser();
         if (!user) return Response.json({ error: '请先登录' }, { status: 401 });
 
-        if (path === '/api/me' && method === 'GET') return Response.json({ user: publicUser(user) });
+        if (path === '/api/me' && method === 'GET') return Response.json({ user: await withStats(user) });
 
         if (path === '/api/profile' && method === 'PUT') {
-          const { nick, avatar, bio } = body;
-          await env.DB.prepare('UPDATE users SET nick = ?, avatar = ?, bio = ? WHERE id = ?')
-            .bind(nick || user.nick, avatar || user.avatar, bio !== undefined ? bio : user.bio, user.id).run();
+          const { nick, avatar, bio, cover, signature } = body;
+          const newCover = cover !== undefined ? String(cover).slice(0, 300) : (user.cover || '');
+          const newSignature = signature !== undefined ? String(signature).slice(0, 100) : (user.signature || '');
+          try {
+            await env.DB.prepare('UPDATE users SET nick = ?, avatar = ?, bio = ?, cover = ?, signature = ? WHERE id = ?')
+              .bind(nick || user.nick, avatar || user.avatar, bio !== undefined ? bio : user.bio, newCover, newSignature, user.id).run();
+          } catch (e) {
+            // 容错：cover/signature 列未建时退回旧字段更新
+            await env.DB.prepare('UPDATE users SET nick = ?, avatar = ?, bio = ? WHERE id = ?')
+              .bind(nick || user.nick, avatar || user.avatar, bio !== undefined ? bio : user.bio, user.id).run();
+          }
           const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
-          return Response.json({ user: publicUser(updated) });
+          return Response.json({ user: await withStats(updated) });
         }
 
         // 查看别人的主页
@@ -119,7 +144,7 @@ export default {
           
           const msgs = await env.DB.prepare('SELECT * FROM messages WHERE receiver = ? ORDER BY created_at DESC LIMIT 50').bind(targetUsername).all();
           return Response.json({ 
-            user: { ...publicUser(targetUser), visits: (targetUser.visits || 0) + 1 },
+            user: { ...(await withStats(targetUser)), visits: (targetUser.visits || 0) + 1 },
             messages: msgs.results 
           });
         }
@@ -139,6 +164,11 @@ export default {
           const existing = await env.DB.prepare('SELECT score FROM scores WHERE user_id = ? AND game = ?').bind(user.id, game).first();
           if (!existing || score > existing.score) {
             await env.DB.prepare('INSERT OR REPLACE INTO scores (user_id, game, score) VALUES (?, ?, ?)').bind(user.id, game, score).run();
+            // 创新高记入全站动态（容错：表未建时不影响记分）
+            try {
+              await env.DB.prepare('INSERT INTO activity (username, kind, detail, at) VALUES (?, ?, ?, ?)')
+                .bind(user.username, 'score', game + ' ' + score, Date.now()).run();
+            } catch (e) {}
           }
           return Response.json({ ok: true });
         }
@@ -240,6 +270,12 @@ export default {
             INSERT INTO scores (user_id, game, score) VALUES (?, 'signin', ?)
             ON CONFLICT(user_id, game) DO UPDATE SET score = excluded.score
           `).bind(user.id, points).run();
+
+          // 签到成功记入全站动态（容错：表未建时不影响签到）
+          try {
+            await env.DB.prepare('INSERT INTO activity (username, kind, detail, at) VALUES (?, ?, ?, ?)')
+              .bind(user.username, 'signin', '每日签到', Date.now()).run();
+          } catch (e) {}
 
           return Response.json({ ok: true, points, total });
         }
@@ -441,6 +477,91 @@ export default {
             return Response.json({ messages: rows.results.reverse() });
           } catch (e) {
             return Response.json({ messages: [] });
+          }
+        }
+
+        // ===== Ultra：好友 / 私信 / 全站动态 =====
+        // 添加好友（canonical：a=min b=max，重复添加忽略）
+        if (path === '/api/friends' && method === 'POST') {
+          const { username } = body;
+          if (!username) return Response.json({ error: '请输入用户名' }, { status: 400 });
+          if (username === user.username) return Response.json({ error: '不能加自己为好友' }, { status: 400 });
+          const target = await env.DB.prepare('SELECT username FROM users WHERE username = ?').bind(username).first();
+          if (!target) return Response.json({ error: '用户不存在' }, { status: 404 });
+          const a = user.username < username ? user.username : username;
+          const b = user.username < username ? username : user.username;
+          try {
+            await env.DB.prepare('INSERT OR IGNORE INTO friends (a, b, at) VALUES (?, ?, ?)')
+              .bind(a, b, Date.now()).run();
+          } catch (e) {
+            return Response.json({ error: '好友表未创建，请先在 D1 执行建表 SQL' }, { status: 500 });
+          }
+          return Response.json({ ok: true });
+        }
+
+        // 我的好友列表
+        if (path === '/api/friends' && method === 'GET') {
+          try {
+            const rows = await env.DB.prepare(
+              'SELECT u.username, u.nick, u.avatar FROM friends f JOIN users u ON u.username = CASE WHEN f.a = ? THEN f.b ELSE f.a END WHERE f.a = ? OR f.b = ?'
+            ).bind(user.username, user.username, user.username).all();
+            return Response.json({ friends: rows.results });
+          } catch (e) {
+            return Response.json({ friends: [] });
+          }
+        }
+
+        // 删除好友（按 canonical 对删）
+        if (path === '/api/friends/remove' && method === 'POST') {
+          const { username } = body;
+          if (!username) return Response.json({ error: '请输入用户名' }, { status: 400 });
+          const a = user.username < username ? user.username : username;
+          const b = user.username < username ? username : user.username;
+          try {
+            await env.DB.prepare('DELETE FROM friends WHERE a = ? AND b = ?').bind(a, b).run();
+          } catch (e) {
+            return Response.json({ error: '好友表未创建，请先在 D1 执行建表 SQL' }, { status: 500 });
+          }
+          return Response.json({ ok: true });
+        }
+
+        // 发送私信（trim 后最多 500 字，非空才存）
+        if (path === '/api/dm' && method === 'POST') {
+          const { to, text } = body;
+          const msg = String(text || '').trim().slice(0, 500);
+          if (!to || !msg) return Response.json({ error: '参数不对' }, { status: 400 });
+          try {
+            await env.DB.prepare('INSERT INTO dm (sender, receiver, text, at) VALUES (?, ?, ?, ?)')
+              .bind(user.username, to, msg, Date.now()).run();
+          } catch (e) {
+            return Response.json({ error: '私信表未创建，请先在 D1 执行建表 SQL' }, { status: 500 });
+          }
+          return Response.json({ ok: true });
+        }
+
+        // 与某人的私信记录（最近 50 条，按时间升序返回）
+        if (path === '/api/dm' && method === 'GET') {
+          const withUser = url.searchParams.get('with');
+          try {
+            const rows = await env.DB.prepare(
+              'SELECT sender, text, at FROM dm WHERE (sender = ? AND receiver = ?) OR (sender = ? AND receiver = ?) ORDER BY at DESC LIMIT 50'
+            ).bind(user.username, withUser, withUser, user.username).all();
+            return Response.json({ messages: rows.results.reverse() });
+          } catch (e) {
+            return Response.json({ messages: [] });
+          }
+        }
+
+        // 全站动态（最近 30 条，按时间倒序）
+        if (path === '/api/activity' && method === 'GET') {
+          try {
+            const rows = await env.DB.prepare(
+              'SELECT a.username, u.nick, u.avatar, a.kind, a.detail, a.at FROM activity a LEFT JOIN users u ON u.username = a.username ORDER BY a.at DESC LIMIT 30'
+            ).all();
+            const feed = rows.results.map(r => ({ username: r.username, nick: r.nick || r.username, avatar: r.avatar || '', kind: r.kind, detail: r.detail, at: r.at }));
+            return Response.json({ feed });
+          } catch (e) {
+            return Response.json({ feed: [] });
           }
         }
 
